@@ -98,6 +98,10 @@ struct BcCompositor {
     uint32_t upload_h[8];
     uint32_t upload_stamp[8];
     uint32_t upload_clock;
+    const uint8_t *last_bgra;
+    uint32_t last_sw;
+    uint32_t last_sh;
+    int last_uslot;
     ID3D11VertexShader *vs_quad;
     ID3D11PixelShader *ps_layer;
     ID3D11VertexShader *vs_full;
@@ -244,6 +248,8 @@ void bc_comp_destroy(BcCompositor *c) {
 void bc_comp_begin(BcCompositor *c, uint32_t slot) {
     if (!c || !c->ready || slot >= 3) return;
     c->active_slot = slot;
+    c->last_bgra = NULL;
+    c->last_uslot = -1;
     const float clear_col[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
     D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)c->width, (float)c->height, 0.0f, 1.0f };
     ID3D11DeviceContext_OMSetRenderTargets(c->ctx, 1, &c->rtv[slot], NULL);
@@ -371,33 +377,57 @@ void bc_comp_draw_bgra(
     bool flip_h
 ) {
     if (!c || !c->ready || !bgra || sw < 2 || sh < 2 || w <= 1.0f || h <= 1.0f) return;
-    int uslot = ensure_upload_slot(c, sw, sh);
-    if (uslot < 0) return;
-    ID3D11Texture2D *utex = c->upload_tex[uslot];
-    ID3D11ShaderResourceView *usrv = c->upload_srv[uslot];
-    D3D11_MAPPED_SUBRESOURCE map = {0};
-    if (FAILED(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)utex, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) return;
-    size_t row_bytes = (size_t)sw * 4;
-    if (map.RowPitch == row_bytes) {
-        memcpy(map.pData, bgra, row_bytes * (size_t)sh);
+    int uslot = -1;
+    ID3D11ShaderResourceView *usrv = NULL;
+    if (c->last_uslot >= 0 && c->last_bgra == bgra && c->last_sw == sw && c->last_sh == sh && c->upload_srv[c->last_uslot]) {
+        uslot = c->last_uslot;
+        usrv = c->upload_srv[uslot];
     } else {
-        uint8_t *dst = (uint8_t *)map.pData;
-        for (uint32_t r = 0; r < sh; r++) {
-            memcpy(dst + (size_t)r * map.RowPitch, bgra + (size_t)r * row_bytes, row_bytes);
+        uslot = ensure_upload_slot(c, sw, sh);
+        if (uslot < 0) return;
+        ID3D11Texture2D *utex = c->upload_tex[uslot];
+        usrv = c->upload_srv[uslot];
+        D3D11_MAPPED_SUBRESOURCE map = {0};
+        if (FAILED(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)utex, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) return;
+        size_t row_bytes = (size_t)sw * 4;
+        if (map.RowPitch == row_bytes) {
+            memcpy(map.pData, bgra, row_bytes * (size_t)sh);
+        } else {
+            uint8_t *dst = (uint8_t *)map.pData;
+            for (uint32_t r = 0; r < sh; r++) {
+                memcpy(dst + (size_t)r * map.RowPitch, bgra + (size_t)r * row_bytes, row_bytes);
+            }
         }
+        ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)utex, 0);
+        c->last_bgra = bgra;
+        c->last_sw = sw;
+        c->last_sh = sh;
+        c->last_uslot = uslot;
     }
-    ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)utex, 0);
 
     if (blur_strength > 1.5f && ensure_blur_targets(c)) {
         float u_span = (1.0f - cl - cr) > 0.01f ? (1.0f - cl - cr) : 0.01f;
         float v_span = (1.0f - ct - cb) > 0.01f ? (1.0f - ct - cb) : 0.01f;
-        float u0 = flip_h ? (cl + u_span) : cl;
+        float src_ar = ((float)sw * u_span) / ((float)sh * v_span);
+        float dst_ar = (float)c->blur_w / (float)c->blur_h;
+        float bcl = cl;
+        float bct = ct;
+        if (src_ar > dst_ar) {
+            float nu = u_span * (dst_ar / src_ar);
+            bcl += (u_span - nu) * 0.5f;
+            u_span = nu;
+        } else if (src_ar < dst_ar) {
+            float nv = v_span * (src_ar / dst_ar);
+            bct += (v_span - nv) * 0.5f;
+            v_span = nv;
+        }
+        float u0 = flip_h ? (bcl + u_span) : bcl;
         float us = flip_h ? -u_span : u_span;
         float sx0 = u_span / (float)c->blur_w;
         float sy0 = v_span / (float)c->blur_h;
         float tx = 1.5f / (float)c->blur_w;
         float ty = 1.5f / (float)c->blur_h;
-        draw_blur_pass(c, c->blur_rtv[0], c->blur_w, c->blur_h, usrv, u0, ct, us, v_span, sx0, sy0, 1.0f);
+        draw_blur_pass(c, c->blur_rtv[0], c->blur_w, c->blur_h, usrv, u0, bct, us, v_span, sx0, sy0, 1.0f);
         draw_blur_pass(c, c->blur_rtv[1], c->blur_w, c->blur_h, c->blur_srv[0], 0.0f, 0.0f, 1.0f, 1.0f, tx, ty, 1.0f);
         draw_blur_pass(c, c->rtv[c->active_slot], c->width, c->height, c->blur_srv[1], 0.0f, 0.0f, 1.0f, 1.0f, tx, ty, 0.70f);
         return;
