@@ -142,6 +142,9 @@ typedef struct BcSceneLayer {
     bool cursor;
     bool flip_h;
     float blur_strength;
+    float corner_radius;
+    float border_width;
+    uint32_t border_rgba;
     uint8_t text[160];
 } BcSceneLayer;
 
@@ -254,7 +257,7 @@ size_t bc_mf_video_copy_config(BcVideoEncoder *enc, uint8_t *out, size_t cap);
 BcCompositor *bc_comp_create(void *d3d_device, uint32_t width, uint32_t height);
 void bc_comp_destroy(BcCompositor *c);
 void bc_comp_begin(BcCompositor *c, uint32_t slot);
-void bc_comp_draw_bgra(BcCompositor *c, const uint8_t *bgra, uint32_t sw, uint32_t sh, float x, float y, float w, float h, float cl, float ct, float cr, float cb, float opacity, float blur_strength, bool flip_h);
+void bc_comp_draw_bgra(BcCompositor *c, const uint8_t *bgra, uint32_t sw, uint32_t sh, float x, float y, float w, float h, float cl, float ct, float cr, float cb, float opacity, float blur_strength, bool flip_h, float radius, float border_w, uint32_t border_rgba);
 bool bc_comp_transition_read_bgra(BcCompositor *c, uint32_t from_slot, uint32_t to_slot, uint32_t out_slot, uint32_t kind, float t, uint8_t **out_buf, size_t *out_cap);
 
 BcAacEncoder *bc_mf_aac_open(uint32_t bitrate_bps);

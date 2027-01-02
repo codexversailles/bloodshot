@@ -1092,6 +1092,23 @@ fn draw_source_properties_modal(s: StudioState, idx: u64, mut v: ui.View<StudioM
                 v.button_styled("sp_mb_b", blur_lbl, st_btn, StudioMsg.CycleSourceBlur(idx))
             }
 
+            v.row("sp_rad_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("sp_rad_l", "Corner Radius (${it.corner_radius.to_i32()} px)", st_sec)
+                v.row("sp_rad_btns", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                    v.button_styled("sp_rad_m", "−", st_btn, StudioMsg.AdjustSourceRadius(idx, -8))
+                    v.button_styled("sp_rad_p", "＋", st_btn, StudioMsg.AdjustSourceRadius(idx, 8))
+                }
+            }
+
+            v.row("sp_brd_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("sp_brd_l", "Border (${it.border_width.to_i32()} px)", st_sec)
+                v.row("sp_brd_btns", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                    v.button_styled("sp_brd_m", "−", st_btn, StudioMsg.AdjustSourceBorder(idx, -2))
+                    v.button_styled("sp_brd_p", "＋", st_btn, StudioMsg.AdjustSourceBorder(idx, 2))
+                    v.button_styled("sp_brd_c", color_label(it.border_color), st_btn, StudioMsg.CycleSourceBorderColor(idx))
+                }
+            }
+
             v.row("sp_op_r", ui.Box { w: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.text("sp_op_l", "Opacity (${op_pct}%)", st_sec)
                 let spec = ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 220.0, disabled: false }

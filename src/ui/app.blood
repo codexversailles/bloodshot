@@ -196,6 +196,9 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
                 cursor: false,
                 flip_h: it.flip_h,
                 blur_strength: 6.5,
+                corner_radius: 0.0,
+                border_width: 0.0,
+                border_rgba: 0,
                 text: fill_text_160(txt),
             })
         }
@@ -217,6 +220,9 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
             cursor: cur,
             flip_h: it.flip_h,
             blur_strength: blur_s,
+            corner_radius: it.corner_radius,
+            border_width: it.border_width,
+            border_rgba: it.border_color,
             text: fill_text_160(txt),
         })
     }

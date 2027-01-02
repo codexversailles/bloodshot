@@ -6,6 +6,8 @@ typedef struct CompLayerCB {
     float dst_rect[4];
     float uv_rect[4];
     float params[4];
+    float shape[4];
+    float border_color[4];
 } CompLayerCB;
 
 typedef struct CompTransCB {
@@ -13,22 +15,23 @@ typedef struct CompTransCB {
 } CompTransCB;
 
 static const char *g_vs_quad =
-    "cbuffer CB : register(b0) { float4 dst_rect; float4 uv_rect; float4 params; };"
-    "struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };"
+    "cbuffer CB : register(b0) { float4 dst_rect; float4 uv_rect; float4 params; float4 shape; float4 border_color; };"
+    "struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float2 local : TEXCOORD1; };"
     "VSOut main(uint id : SV_VertexID) {"
     "  float2 c = float2((id == 1 || id == 3) ? 1.0 : 0.0, (id >= 2) ? 1.0 : 0.0);"
     "  float2 p = dst_rect.xy + c * dst_rect.zw;"
     "  VSOut o;"
     "  o.pos = float4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);"
     "  o.uv = uv_rect.xy + c * uv_rect.zw;"
+    "  o.local = c * shape.zw;"
     "  return o;"
     "}";
 
 static const char *g_ps_layer =
-    "cbuffer CB : register(b0) { float4 dst_rect; float4 uv_rect; float4 params; };"
+    "cbuffer CB : register(b0) { float4 dst_rect; float4 uv_rect; float4 params; float4 shape; float4 border_color; };"
     "Texture2D tex0 : register(t0);"
     "SamplerState samp0 : register(s0);"
-    "float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {"
+    "float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0, float2 local : TEXCOORD1) : SV_Target {"
     "  float blur = params.y;"
     "  float4 col = tex0.Sample(samp0, uv);"
     "  if (blur > 1.5) {"
@@ -46,6 +49,18 @@ static const char *g_ps_layer =
     "    col = col * 0.50 + tex0.Sample(samp0, uv + float2(dx, 0.0)) * 0.25 + tex0.Sample(samp0, uv - float2(dx, 0.0)) * 0.25;"
     "  }"
     "  col.a *= params.x;"
+    "  if (shape.x > 0.01 || shape.y > 0.01) {"
+    "    float2 half_size = shape.zw * 0.5;"
+    "    float radius = min(shape.x, min(half_size.x, half_size.y));"
+    "    float2 q = abs(local - half_size) - half_size + radius;"
+    "    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;"
+    "    if (shape.y > 0.01) {"
+    "      float b = smoothstep(-shape.y - 0.5, -shape.y + 0.5, d);"
+    "      col.rgb = lerp(col.rgb, border_color.rgb, b);"
+    "      col.a = lerp(col.a, border_color.a * params.x, b);"
+    "    }"
+    "    col.a *= (1.0 - smoothstep(-0.5, 0.5, d));"
+    "  }"
     "  return col;"
     "}";
 
@@ -374,7 +389,10 @@ void bc_comp_draw_bgra(
     float cl, float ct, float cr, float cb,
     float opacity,
     float blur_strength,
-    bool flip_h
+    bool flip_h,
+    float radius,
+    float border_w,
+    uint32_t border_rgba
 ) {
     if (!c || !c->ready || !bgra || sw < 2 || sh < 2 || w <= 1.0f || h <= 1.0f) return;
     int uslot = -1;
@@ -454,6 +472,18 @@ void bc_comp_draw_bgra(
         cb_data->params[1] = blur_strength;
         cb_data->params[2] = 0.0f;
         cb_data->params[3] = 0.0f;
+        float px_w = (w / 1920.0f) * (float)c->width;
+        float px_h = (h / 1080.0f) * (float)c->height;
+        float px_scale = (float)c->width / 1920.0f;
+        if ((float)c->height / 1080.0f < px_scale) px_scale = (float)c->height / 1080.0f;
+        cb_data->shape[0] = (radius > 0.0f ? radius : 0.0f) * px_scale;
+        cb_data->shape[1] = (border_w > 0.0f ? border_w : 0.0f) * px_scale;
+        cb_data->shape[2] = px_w > 1.0f ? px_w : 1.0f;
+        cb_data->shape[3] = px_h > 1.0f ? px_h : 1.0f;
+        cb_data->border_color[0] = (float)((border_rgba >> 24) & 0xFFu) / 255.0f;
+        cb_data->border_color[1] = (float)((border_rgba >> 16) & 0xFFu) / 255.0f;
+        cb_data->border_color[2] = (float)((border_rgba >> 8) & 0xFFu) / 255.0f;
+        cb_data->border_color[3] = (float)(border_rgba & 0xFFu) / 255.0f;
         ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->cb_layer, 0);
     }
 

@@ -137,6 +137,9 @@ pub struct BcSceneLayer {
     pub cursor: bool,
     pub flip_h: bool,
     pub blur_strength: f32,
+    pub corner_radius: f32,
+    pub border_width: f32,
+    pub border_rgba: u32,
     pub text: [u8; 160],
 }
 

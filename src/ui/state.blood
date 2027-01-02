@@ -80,6 +80,9 @@ pub enum StudioMsg {
     CycleSourceBlur(u64),
     ToggleSourceFlip(u64),
     ToggleSourceBlurFill(u64),
+    AdjustSourceRadius(u64, i32),
+    AdjustSourceBorder(u64, i32),
+    CycleSourceBorderColor(u64),
     CycleEncoder(i32),
     SetEncoderIndex(u32),
     PickSourceImage(u64),
@@ -1908,6 +1911,37 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                     s.scenes[s.active_scene].items[idx].transform.y = ny
                     s.scenes[s.active_scene].items[idx].transform.width = nw
                     s.scenes[s.active_scene].items[idx].transform.height = nh
+                }
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.AdjustSourceRadius(idx, delta) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                let next_r = s.scenes[s.active_scene].items[idx].corner_radius + delta.to_f32()
+                s.scenes[s.active_scene].items[idx].corner_radius = if next_r < 0.0 { 0.0 } else if next_r > 240.0 { 240.0 } else { next_r }
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.AdjustSourceBorder(idx, delta) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                let next_b = s.scenes[s.active_scene].items[idx].border_width + delta.to_f32()
+                s.scenes[s.active_scene].items[idx].border_width = if next_b < 0.0 { 0.0 } else if next_b > 32.0 { 32.0 } else { next_b }
+                s.scene_dirty = true
+            }
+        }
+        StudioMsg.CycleSourceBorderColor(idx) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                let cur = s.scenes[s.active_scene].items[idx].border_color
+                s.scenes[s.active_scene].items[idx].border_color = if cur == 0xE63946FF {
+                    0xFFFFFFFF
+                } else if cur == 0xFFFFFFFF {
+                    0x000000FF
+                } else if cur == 0x000000FF {
+                    0xFFD166FF
+                } else if cur == 0xFFD166FF {
+                    0x06D6A0FF
+                } else {
+                    0xE63946FF
                 }
                 s.scene_dirty = true
             }

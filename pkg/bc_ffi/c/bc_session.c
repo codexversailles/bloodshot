@@ -486,31 +486,31 @@ static DWORD WINAPI session_worker(LPVOID param) {
                         const BcSceneLayer *l = &local_l[li];
                         if (!l->visible) continue;
                         if (l->kind == 0 && pbuf) {
-                            bc_comp_draw_bgra(comp, pbuf, pw, ph, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                            bc_comp_draw_bgra(comp, pbuf, pw, ph, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                         } else if (l->kind == 1) {
                             uint64_t hwnd = bc_source_window_hwnd(l->source_index);
                             uint32_t ww = 0, wh = 0;
                             if (hwnd && bc_win_capture_bgra(hwnd, &tbuf, &tcap, &ww, &wh)) {
                                 float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
                                 fit_contain_rect(ww, wh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
-                                bc_comp_draw_bgra(comp, tbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                                bc_comp_draw_bgra(comp, tbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                             }
                         } else if (l->kind == 2 && cam) {
                             uint32_t kw = 0, kh = 0;
                             if (bc_camera_read_latest(cam, &tbuf, &tcap, &kw, &kh)) {
                                 float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
                                 fit_contain_rect(kw, kh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
-                                bc_comp_draw_bgra(comp, tbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                                bc_comp_draw_bgra(comp, tbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                             }
                         } else if (l->kind == 4) {
                             uint32_t tw = 0, th = 0;
                             if (bc_render_text_bgra((const char *)l->text, l->font_size, l->color_rgba, &tbuf, &tcap, &tw, &th)) {
-                                bc_comp_draw_bgra(comp, tbuf, tw, th, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                                bc_comp_draw_bgra(comp, tbuf, tw, th, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                             }
                         } else if (l->kind == 5) {
                             uint32_t bw = 0, bh = 0;
                             if (bc_browser_copy_bgra(&tbuf, &tcap, &bw, &bh)) {
-                                bc_comp_draw_bgra(comp, tbuf, bw, bh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                                bc_comp_draw_bgra(comp, tbuf, bw, bh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                             }
                         }
                     }
@@ -670,31 +670,31 @@ static DWORD WINAPI session_worker(LPVOID param) {
                     const BcSceneLayer *l = &el[li];
                     if (!l->visible) continue;
                     if (l->kind == 0) {
-                        bc_comp_draw_bgra(enc_comp, pbuf, cw_e, ch_e, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                        bc_comp_draw_bgra(enc_comp, pbuf, cw_e, ch_e, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                     } else if (l->kind == 1) {
                         uint64_t hwnd = bc_source_window_hwnd(l->source_index);
                         uint32_t ww = 0, wh = 0;
                         if (hwnd && bc_win_capture_bgra(hwnd, &etbuf, &etcap, &ww, &wh)) {
                             float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
                             fit_contain_rect(ww, wh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
-                            bc_comp_draw_bgra(enc_comp, etbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                            bc_comp_draw_bgra(enc_comp, etbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                         }
                     } else if (l->kind == 2 && ecam) {
                         uint32_t kw = 0, kh = 0;
                         if (bc_camera_read_latest(ecam, &etbuf, &etcap, &kw, &kh)) {
                             float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
                             fit_contain_rect(kw, kh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
-                            bc_comp_draw_bgra(enc_comp, etbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                            bc_comp_draw_bgra(enc_comp, etbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                         }
                     } else if (l->kind == 4) {
                         uint32_t tw = 0, th = 0;
                         if (bc_render_text_bgra((const char *)l->text, l->font_size, l->color_rgba, &etbuf, &etcap, &tw, &th)) {
-                            bc_comp_draw_bgra(enc_comp, etbuf, tw, th, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                            bc_comp_draw_bgra(enc_comp, etbuf, tw, th, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                         }
                     } else if (l->kind == 5) {
                         uint32_t bw = 0, bh = 0;
                         if (bc_browser_copy_bgra(&etbuf, &etcap, &bw, &bh)) {
-                            bc_comp_draw_bgra(enc_comp, etbuf, bw, bh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                            bc_comp_draw_bgra(enc_comp, etbuf, bw, bh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                         }
                     }
                 }

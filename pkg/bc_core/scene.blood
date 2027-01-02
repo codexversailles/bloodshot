@@ -107,6 +107,9 @@ pub struct SceneItem {
     pub transform: Transform = Transform {},
     pub crop: Crop = Crop {},
     pub motion_blur: MotionBlur = MotionBlur {},
+    pub corner_radius: f32 = 0.0,
+    pub border_width: f32 = 0.0,
+    pub border_color: u32 = 0xE63946FF,
 }
 
 @derive(std.Json)
