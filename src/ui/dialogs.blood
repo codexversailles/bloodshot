@@ -211,7 +211,7 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                 match tab {
                     SettingsTab.General => {
                         draw_section_title(mut v, "gen_head", bc_core.tr(s.lang, bc_core.UiKey.TabGeneral))
-                        draw_dd_header(mut v, "gen_lang", "Language", "Automatic (${bc_core.language_code(s.lang)})", s.open_settings_dropdown == 30, true, 30)
+                        draw_dd_header(mut v, "gen_lang", "Language", bc_core.language_name(s.lang), s.open_settings_dropdown == 30, true, 30)
                         draw_check_row(mut v, "gen_tray", "System Tray", "Minimize to the system tray", s.hotkeys.minimize_to_tray, StudioMsg.ToggleMinimizeToTray)
                         draw_check_row(mut v, "gen_notif", "Notifications", "Show notifications", s.hotkeys.notifications_enabled, StudioMsg.ToggleNotifications)
                         draw_check_row(mut v, "gen_ask_str", "Stream", "Ask before starting the stream", s.config.stream.confirm_stream, StudioMsg.ToggleConfirmStream)
@@ -504,7 +504,7 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                             let langs = bc_core.all_languages()
                             for li in 0..langs.len() {
                                 let lg = langs[li]
-                                draw_dropdown_opt(mut v, "lg_${li}", bc_core.language_code(lg), s.lang == lg, StudioMsg.SetLanguage(lg))
+                                draw_dropdown_opt(mut v, "lg_${li}", bc_core.language_name(lg), s.lang == lg, StudioMsg.SetLanguage(lg))
                             }
                         } else if dd == 40 {
                             draw_dropdown_opt(mut v, "aud_o_cur", s.loopback_label, true, StudioMsg.ToggleSettingsDropdown(-1))

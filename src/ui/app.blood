@@ -437,18 +437,10 @@ fn hex_to_bytes(s: str) -> Vec<u8> {
 }
 
 fn parse_lang_code(code: str) -> bc_core.Language {
-    if code == "es" { bc_core.Language.Es }
-    else if code == "de" { bc_core.Language.De }
-    else if code == "fr" { bc_core.Language.Fr }
-    else if code == "id" { bc_core.Language.Id }
-    else if code == "it" { bc_core.Language.It }
-    else if code == "ja" { bc_core.Language.Ja }
-    else if code == "pl" { bc_core.Language.Pl }
-    else if code == "pt-BR" { bc_core.Language.PtBr }
-    else if code == "ru" { bc_core.Language.Ru }
+    if code == "pt-BR" { bc_core.Language.PtBr }
     else if code == "zh-Hans" { bc_core.Language.ZhHans }
     else if code == "zh-Hant" { bc_core.Language.ZhHant }
-    else { bc_core.Language.En }
+    else { bc_core.language_from_code(code) }
 }
 
 fn hotkeys_path_for(settings_path: str) -> str {

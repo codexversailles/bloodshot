@@ -92,6 +92,23 @@ pub fn all_ui_keys() -> [UiKey; 25] {
     ]
 }
 
+pub fn language_name(l: Language) -> str {
+    match l {
+        Language.En => "English",
+        Language.Es => "Español (Spanish)",
+        Language.De => "Deutsch (German)",
+        Language.Fr => "Français (French)",
+        Language.Id => "Bahasa Indonesia (Indonesian)",
+        Language.It => "Italiano (Italian)",
+        Language.Ja => "日本語 (Japanese)",
+        Language.Pl => "Polski (Polish)",
+        Language.PtBr => "Português (Brasil)",
+        Language.Ru => "Русский (Russian)",
+        Language.ZhHans => "简体中文 (Chinese Simplified)",
+        Language.ZhHant => "繁體中文 (Chinese Traditional)",
+    }
+}
+
 pub fn language_code(l: Language) -> str {
     match l {
         Language.En => "en",
