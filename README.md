@@ -8,25 +8,25 @@
 
 ## What It Is
 
-**vein** is an experimental, single-binary (~2.3 MB) Windows 10/11 desktop recorder and livestream studio built on Blood `0.0.29` and a small C23 native layer (`DXGI`, `D3D11`, `Media Foundation`, `WASAPI`, `WinSock2` / `Schannel`). It is inspired by Tinycorder and RustKam and is actively being built toward full studio parity.
+**vein** is an experimental, single-binary (~3.0 MB) Windows 10/11 desktop recorder and livestream studio built on Blood `0.0.29` and a small C23 native layer (`DXGI`, `D3D11`, `Media Foundation`, `WASAPI`, `WinSock2` / `Schannel`, `WIC`). It is inspired by Tinycorder and RustKam and is actively being built toward full studio parity.
 
 ## Features (Working Today)
 
-- **Screen, Window & Camera Capture:** Display capture via DXGI Desktop Duplication, window capture via `PrintWindow`, webcam capture via Media Foundation (with horizontal flip), image overlays, and text overlays (`DrawTextW`).
-- **16:9 & 9:16 Vertical Canvas:** Switch between Landscape (`Native`, `1440p`, `1080p`, `720p`) and Vertical 9:16 (`720×1280`, `1080×1920`) in **Settings → Video**. On 9:16, choose **Fit + Blur Background** (3-pass 1/10th-res tent blur), **Fit (Black Bars)**, or **Fill / Crop**. Sources automatically fit the active canvas.
-- **D3D11 Compositor & Transitions:** Multi-layer HLSL shader compositor with `Cut`, `Fade`, and `Slide` scene transitions and an interactive 8-handle drag/resize/Alt-crop gizmo with magnetic snap guides.
+- **Screen, Window, Camera, Image, Text & Browser Sources:** Display capture via DXGI Desktop Duplication, window capture via `PrintWindow`, webcam capture via Media Foundation (with horizontal flip), image overlays via Windows WIC (4-slot LRU cache, >4K auto-scaling, `IFileDialog` picker), text overlays (15 built-in system fonts with floating dropdown + interactive GPU Color Picker with Hue×Sat square, swatch preview, brightness slider, `#RRGGBB` hex, and RGB inputs), and live Browser Sources via headless Microsoft Edge CDP.
+- **16:9 & 9:16 Vertical Canvas:** Switch between Landscape (`Native`, `1440p`, `1080p`, `720p`) and Vertical 9:16 (`720×1280`, `1080×1920`) in **Settings → Video**. On 9:16, choose **Fit + Blur Background** (3-pass 1/10th-res tent blur with dynamic cover UVs), **Fit (Black Bars)**, or **Fill / Crop**. Sources automatically fit the active canvas with true pixel aspect ratio.
+- **D3D11 Compositor & Transitions:** Multi-layer HLSL shader compositor with per-layer anti-aliased SDF rounded corners & colored borders, monotonic staging readback, `Cut`, `Fade`, and `Slide` scene transitions, and an interactive 8-handle drag/resize/Alt-crop gizmo with magnetic snap guides.
 - **Hardware Video & Multi-Track Audio:** GPU H.264, HEVC, and AV1 encoding via Media Foundation (with software fallback), CBR/VBR rate control, configurable keyframe interval, and 1–4 AAC audio tracks.
-- **Crash-Safe MP4 & Replay Buffer:** Streams fragmented MP4 straight to disk with startup repair for incomplete recordings, pause/resume, configurable Replay Buffer (`15s`–`120s`), and PNG screenshots.
+- **Crash-Safe MP4 & Replay Buffer:** Streams fragmented MP4 straight to disk (defaulting to the user's Windows **Videos** folder) with startup repair for incomplete recordings, pause/resume, configurable Replay Buffer (`15s`–`120s`), and PNG screenshots.
 - **Live Streaming & Multistream:** RTMP/RTMPS streaming to Twitch, YouTube, Facebook Live, Kick, TikTok LIVE, or custom servers (up to 4 simultaneous targets) with optional stream delay (`0–60 s`), live status reporting (`Connecting`, `Live`, `Failed`), bitrate history sparkline, and Windows DPAPI-encrypted stream keys.
 - **TikTok LIVE Integration:** Launches an isolated Microsoft Edge window via CDP for sign-in and executes `room/create` and `room/finish` over the authenticated session.
-- **Audio Mixer & Filters:** Desktop loopback, microphone, and per-app audio with stereo peak-hold meters, draggable volume sliders, channel hiding, monitoring cycle, noise gate, compressor, and sidechain ducking.
-- **Studio UI & OS Integration:** Pure red-and-black native UI with floating Settings dropdowns, persistent General/Output/Video/Audio/Stream/Hotkey settings, profiles (`Dup`, `Export`, `Del`), global 2-key hotkeys (`Alt+<Key>`), system tray icon with toast notifications, confirm start/stop stream dialogs, auto-record on stream, replay at launch, and **Hide vein from screen capture** (`WDA_EXCLUDEFROMCAPTURE`).
+- **Audio Mixer & Filters:** Desktop loopback, microphone, and per-app audio with GPU stereo peak-hold meters, draggable volume sliders, channel hiding, RustKam-style `•••` device menu, monitoring cycle, noise gate, compressor, and sidechain ducking.
+- **Studio UI & OS Integration:** Pure red-and-black native UI with Palatino titles, floating **Add Source** popover, source-scoped Source Properties, floating Settings dropdowns, 12 full-name languages, live/recording settings lock (keeps Scenes, Sources, Layers, and Audio editable), bottom status bar with live `Disk`, `CPU`, and `GPU` readouts, persistent settings, profiles (`Dup`, `Export`, `Del`), global 2-key hotkeys (`Alt+<Key>`), system tray icon with toast notifications, confirm start/stop stream dialogs, auto-record on stream, replay at launch, and **Hide vein from screen capture** (`WDA_EXCLUDEFROMCAPTURE`).
 
 ## Known Limitations / Still In Progress
 
 To be upfront about what is scaffolded or not finished yet:
 
-- **Browser Source & Phone Mirroring:** The Phone Companion QR modal exists, but live headless Edge screencast layers and USB/Wi-Fi phone stream decoding are not wired yet.
+- **Phone Mirroring:** The Phone Companion QR modal exists, but USB/Wi-Fi phone stream decoding is not wired yet.
 - **Audio Device Picker & RNNoise DSP:** The audio device dropdowns currently show the default device with `"No other option"` (full WASAPI device enumeration and switching are pending). The RNNoise checkbox persists state, but the RNNoise DSP filter itself is not wired into capture yet.
 - **Companion Tool Runtimes:** **Font Browser**, **Post-Record Upscaler**, and **Check for Updates** have working UI/models/command builders, but background `ffmpeg.exe` execution, runtime `.ttf` downloads, and live HTTPS auto-updating are not wired yet.
 - **Localization:** All 12 language codes are selectable and tested in layout rendering, but most UI labels are still English.
@@ -96,7 +96,7 @@ To be upfront about what is scaffolded or not finished yet:
 ```
 
 - **Going live:** Open **Settings → Stream**, choose a platform, enter your server URL and stream key, then click **Start Streaming**.
-- **Where files go:** Settings are stored in `%APPDATA%\vein\settings.json` (or next to `vein.exe` for portable mode). Recordings default to `recordings/vein-<timestamp>.mp4` and replays to `recordings/replay-<timestamp>.mp4`.
+- **Where files go:** Settings are stored in `%APPDATA%\vein\settings.json` (or next to `vein.exe` for portable mode). Recordings default to your Windows **Videos** folder (`%USERPROFILE%\Videos`) as `vein-<timestamp>.mp4` and replays as `replay-<timestamp>.mp4`.
 - **Self-test flags (`--selftest`):** `<seconds> <out.mp4>`, `pause`, `720`, `1080`, `1440`, `4k`, `native`, `60`, `br=<mbps>`, `replay`, `preview[=N]`, `shot`, `region`, `webcam`, `tracks=1..4`, `codec=h264|hevc|av1`.
 
 ## Project Layout
