@@ -695,14 +695,14 @@ fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
         v.rect("st_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
         v.col("st_body", ui.Box { gap: 6.0 }.with_pad_all(14.0)) { mut v =>
             let st_sec_red = v.style(style_red_section_title())
-            v.text("st_s_sys", "SYSTEM", st_sec_red)
+            v.text("st_s_sys", "System", st_sec_red)
             stat_row(mut v, "st_cpu", "CPU Usage", cpu_str, st_sec, st_txt)
             stat_row(mut v, "st_gpu_u", "GPU Usage (3D)", gpu_str, st_sec, st_txt)
             stat_row(mut v, "st_ram", "Memory (RAM)", ram_str, st_sec, st_txt)
             stat_row(mut v, "st_disk", "Free Disk Space", disk_str, st_sec, st_txt)
 
             v.rect("st_d1", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            v.text("st_s_vid", "VIDEO & CAPTURE", st_sec_red)
+            v.text("st_s_vid", "Video & Capture", st_sec_red)
             stat_row(mut v, "st_mode", "Studio Mode", mode_str, st_sec, st_txt)
             stat_row(mut v, "st_pipe", "Capture Pipeline", if s.has_d3d11 { "DXGI D3D11" } else { "GDI Fallback" }, st_sec, st_txt)
             stat_row(mut v, "st_res", "Output Format", "${resolution_label(s.config.output.resolution)} @ ${s.config.output.fps} fps", st_sec, st_txt)
@@ -720,7 +720,7 @@ fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
             stat_row(mut v, "st_src", "Sources Detected", "${s.displays.len()} displays  |  ${s.windows_count} windows  |  ${s.cameras.len()} cams", st_sec, st_txt)
 
             v.rect("st_d2", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            v.text("st_s_rec", "RECORDING", st_sec_red)
+            v.text("st_s_rec", "Recording", st_sec_red)
             stat_row(mut v, "st_rec_s", "Status", rec_status, st_sec, st_txt)
             stat_row(mut v, "st_rec_t", "Elapsed Time", format_hms(s.rec_seconds), st_sec, st_txt)
             stat_row(mut v, "st_rec_a", "Audio Tracks", "${s.config.output.audio_tracks}", st_sec, st_txt)
@@ -730,7 +730,7 @@ fn draw_stats_modal(s: StudioState, mut v: ui.View<StudioMsg>) {
             }
 
             v.rect("st_d3", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
-            v.text("st_s_str", "STREAM", st_sec_red)
+            v.text("st_s_str", "Stream", st_sec_red)
             stat_row(mut v, "st_str_s", "Status", stream_status, st_sec, st_txt)
             stat_row(mut v, "st_str_svc", "Service", service_label(s.config.stream.primary.service), st_sec, st_txt)
             stat_row(mut v, "st_str_t", "Stream Time", format_hms(s.stream_seconds), st_sec, st_txt)
