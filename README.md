@@ -2,7 +2,7 @@
 
 <h1 align="center"><img src="assets/vein-wordmark.svg" alt="vein." height="64"></h1>
 
-<p align="center">A lightweight, native Windows screen recorder and livestream studio written in <a href="https://github.com/anomalyco/blood">Blood</a> and C23 — no FFmpeg, Qt, Electron, or external plugins required.</p>
+<p align="center">A lightweight, native Windows screen recorder and livestream studio written in <a href="https://github.com/anomalyco/blood">Blood</a> and C23
 
 <p align="center"><img src="assets/screenshot.jpg" alt="vein studio UI" width="900"></p>
 
