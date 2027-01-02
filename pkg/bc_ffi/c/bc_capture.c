@@ -2,6 +2,7 @@
 #include <d3d11.h>
 #include <d3d10.h>
 #include <dxgi1_2.h>
+#include <wincodec.h>
 
 static const GUID BC_IID_ID3D10Multithread =
     {0x9b7e4e00, 0x342c, 0x4106, {0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0}};
@@ -806,43 +807,73 @@ bool bc_win_capture_bgra(uint64_t hwnd_u64, uint8_t **buf, size_t *cap_bytes, ui
     return ok;
 }
 
-static SRWLOCK g_txt_cache_lock = SRWLOCK_INIT;
-static char g_txt_cache_utf8[192] = {0};
-static uint32_t g_txt_cache_px = 0;
-static uint32_t g_txt_cache_col = 0;
-static uint8_t *g_txt_cache_bgra = NULL;
-static size_t g_txt_cache_cap = 0;
-static uint32_t g_txt_cache_w = 0;
-static uint32_t g_txt_cache_h = 0;
+static const wchar_t *g_text_fonts[] = {
+    L"Segoe UI",
+    L"Palatino Linotype",
+    L"Arial",
+    L"Calibri",
+    L"Cambria",
+    L"Comic Sans MS",
+    L"Consolas",
+    L"Courier New",
+    L"Georgia",
+    L"Impact",
+    L"Lucida Console",
+    L"Tahoma",
+    L"Times New Roman",
+    L"Trebuchet MS",
+    L"Verdana",
+};
+static const uint32_t g_text_font_count = 15;
 
-bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t color_rgba, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h) {
+typedef struct BcTxtCacheSlot {
+    char utf8[512];
+    uint32_t px;
+    uint32_t font;
+    uint32_t col;
+    uint8_t *bgra;
+    size_t cap;
+    uint32_t w;
+    uint32_t h;
+    uint32_t stamp;
+} BcTxtCacheSlot;
+
+static SRWLOCK g_txt_cache_lock = SRWLOCK_INIT;
+static BcTxtCacheSlot g_txt_slots[4] = {0};
+static uint32_t g_txt_clock = 0;
+
+bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t font_idx, uint32_t color_rgba, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h) {
     if (!utf8 || !utf8[0] || !buf || !cap_bytes || !out_w || !out_h) return false;
+    uint32_t fi = font_idx < g_text_font_count ? font_idx : 0u;
     AcquireSRWLockShared(&g_txt_cache_lock);
-    if (g_txt_cache_bgra && g_txt_cache_w > 0 && g_txt_cache_h > 0 &&
-        g_txt_cache_px == font_px && g_txt_cache_col == color_rgba &&
-        strncmp(g_txt_cache_utf8, utf8, sizeof(g_txt_cache_utf8) - 1) == 0) {
-        size_t cneed = (size_t)g_txt_cache_w * (size_t)g_txt_cache_h * 4;
-        if (*cap_bytes < cneed) {
-            uint8_t *nb = (uint8_t *)realloc(*buf, cneed);
-            if (!nb) { ReleaseSRWLockShared(&g_txt_cache_lock); return false; }
-            *buf = nb;
-            *cap_bytes = cneed;
+    for (int si = 0; si < 4; si++) {
+        BcTxtCacheSlot *sl = &g_txt_slots[si];
+        if (sl->bgra && sl->w > 0 && sl->h > 0 &&
+            sl->px == font_px && sl->font == fi && sl->col == color_rgba &&
+            strncmp(sl->utf8, utf8, sizeof(sl->utf8) - 1) == 0) {
+            size_t cneed = (size_t)sl->w * (size_t)sl->h * 4;
+            if (*cap_bytes < cneed) {
+                uint8_t *nb = (uint8_t *)realloc(*buf, cneed);
+                if (!nb) { ReleaseSRWLockShared(&g_txt_cache_lock); return false; }
+                *buf = nb;
+                *cap_bytes = cneed;
+            }
+            memcpy(*buf, sl->bgra, cneed);
+            *out_w = sl->w;
+            *out_h = sl->h;
+            ReleaseSRWLockShared(&g_txt_cache_lock);
+            return true;
         }
-        memcpy(*buf, g_txt_cache_bgra, cneed);
-        *out_w = g_txt_cache_w;
-        *out_h = g_txt_cache_h;
-        ReleaseSRWLockShared(&g_txt_cache_lock);
-        return true;
     }
     ReleaseSRWLockShared(&g_txt_cache_lock);
-    wchar_t wtext[192];
-    int wn = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wtext, 191);
+    wchar_t wtext[512];
+    int wn = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wtext, 511);
     if (wn <= 1) return false;
     int px = font_px < 12 ? 12 : (font_px > 160 ? 160 : (int)font_px);
     HDC hdc = CreateCompatibleDC(NULL);
     if (!hdc) return false;
     HFONT font = CreateFontW(-px, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, g_text_fonts[fi]);
     HGDIOBJ old_font = font ? SelectObject(hdc, font) : NULL;
     RECT calc = {0, 0, 1920, 1080};
     DrawTextW(hdc, wtext, -1, &calc, DT_CALCRECT | DT_NOPREFIX | DT_SINGLELINE);
@@ -894,17 +925,26 @@ bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t color_rgba
             dst[i + 3] = mask;
         }
         AcquireSRWLockExclusive(&g_txt_cache_lock);
-        if (g_txt_cache_cap < need) {
-            uint8_t *cb = (uint8_t *)realloc(g_txt_cache_bgra, need);
-            if (cb) { g_txt_cache_bgra = cb; g_txt_cache_cap = need; }
+        g_txt_clock++;
+        int pick = 0;
+        for (int si = 0; si < 4; si++) {
+            if (!g_txt_slots[si].bgra) { pick = si; break; }
+            if (g_txt_slots[si].stamp < g_txt_slots[pick].stamp) pick = si;
         }
-        if (g_txt_cache_bgra && g_txt_cache_cap >= need) {
-            memcpy(g_txt_cache_bgra, dst, need);
-            strncpy_s(g_txt_cache_utf8, sizeof(g_txt_cache_utf8), utf8, _TRUNCATE);
-            g_txt_cache_px = font_px;
-            g_txt_cache_col = color_rgba;
-            g_txt_cache_w = w;
-            g_txt_cache_h = h;
+        BcTxtCacheSlot *sl = &g_txt_slots[pick];
+        if (sl->cap < need) {
+            uint8_t *cb = (uint8_t *)realloc(sl->bgra, need);
+            if (cb) { sl->bgra = cb; sl->cap = need; }
+        }
+        if (sl->bgra && sl->cap >= need) {
+            memcpy(sl->bgra, dst, need);
+            strncpy_s(sl->utf8, sizeof(sl->utf8), utf8, _TRUNCATE);
+            sl->px = font_px;
+            sl->font = fi;
+            sl->col = color_rgba;
+            sl->w = w;
+            sl->h = h;
+            sl->stamp = g_txt_clock;
         }
         ReleaseSRWLockExclusive(&g_txt_cache_lock);
         SelectObject(hdc, old_bmp);
@@ -916,6 +956,158 @@ bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t color_rgba
     if (old_font) SelectObject(hdc, old_font);
     if (font) DeleteObject(font);
     DeleteDC(hdc);
+    return ok;
+}
+
+typedef struct BcImgCacheSlot {
+    char path[512];
+    uint8_t *bgra;
+    size_t cap;
+    uint32_t w;
+    uint32_t h;
+    uint32_t stamp;
+    bool failed;
+} BcImgCacheSlot;
+
+static SRWLOCK g_img_cache_lock = SRWLOCK_INIT;
+static BcImgCacheSlot g_img_slots[4] = {0};
+static uint32_t g_img_clock = 0;
+
+static void clean_img_path(const char *in, char *out, size_t out_sz) {
+    if (!in || !out || out_sz == 0) return;
+    const char *s = in;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n' || *s == '"') s++;
+    size_t len = strlen(s);
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n' || s[len - 1] == '"')) len--;
+    if (len >= out_sz) len = out_sz - 1;
+    memcpy(out, s, len);
+    out[len] = '\0';
+}
+
+bool bc_load_image_bgra(const char *utf8_path, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h) {
+    if (!utf8_path || !utf8_path[0] || !buf || !cap_bytes || !out_w || !out_h) return false;
+    char cpath[512];
+    clean_img_path(utf8_path, cpath, sizeof(cpath));
+    if (!cpath[0]) return false;
+
+    AcquireSRWLockShared(&g_img_cache_lock);
+    for (int si = 0; si < 4; si++) {
+        BcImgCacheSlot *sl = &g_img_slots[si];
+        if (sl->path[0] && strncmp(sl->path, cpath, sizeof(sl->path) - 1) == 0) {
+            if (sl->failed) {
+                ReleaseSRWLockShared(&g_img_cache_lock);
+                return false;
+            }
+            if (sl->bgra && sl->w >= 2 && sl->h >= 2) {
+                size_t need = (size_t)sl->w * (size_t)sl->h * 4;
+                if (*cap_bytes < need) {
+                    uint8_t *nb = (uint8_t *)realloc(*buf, need);
+                    if (!nb) { ReleaseSRWLockShared(&g_img_cache_lock); return false; }
+                    *buf = nb;
+                    *cap_bytes = need;
+                }
+                memcpy(*buf, sl->bgra, need);
+                *out_w = sl->w;
+                *out_h = sl->h;
+                ReleaseSRWLockShared(&g_img_cache_lock);
+                return true;
+            }
+        }
+    }
+    ReleaseSRWLockShared(&g_img_cache_lock);
+
+    wchar_t wpath[512];
+    int wn = MultiByteToWideChar(CP_UTF8, 0, cpath, -1, wpath, 511);
+    if (wn <= 1) return false;
+
+    IWICImagingFactory *fac = NULL;
+    IWICBitmapDecoder *dec = NULL;
+    IWICBitmapFrameDecode *frame = NULL;
+    IWICBitmapScaler *scaler = NULL;
+    IWICFormatConverter *conv = NULL;
+    bool ok = false;
+    UINT w = 0, h = 0;
+
+    if (SUCCEEDED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&fac)) &&
+        SUCCEEDED(IWICImagingFactory_CreateDecoderFromFilename(fac, wpath, NULL, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec)) &&
+        SUCCEEDED(IWICBitmapDecoder_GetFrame(dec, 0, &frame)) &&
+        SUCCEEDED(IWICBitmapFrameDecode_GetSize(frame, &w, &h)) &&
+        w >= 2 && h >= 2) {
+        IWICBitmapSource *src_img = (IWICBitmapSource *)frame;
+        if (w > 3840 || h > 2160) {
+            double sx = 3840.0 / (double)w;
+            double sy = 2160.0 / (double)h;
+            double sc = sx < sy ? sx : sy;
+            UINT nw = (UINT)((double)w * sc);
+            UINT nh = (UINT)((double)h * sc);
+            if (nw < 2) nw = 2;
+            if (nh < 2) nh = 2;
+            if (SUCCEEDED(IWICImagingFactory_CreateBitmapScaler(fac, &scaler)) &&
+                SUCCEEDED(IWICBitmapScaler_Initialize(scaler, src_img, nw, nh, WICBitmapInterpolationModeFant))) {
+                src_img = (IWICBitmapSource *)scaler;
+                w = nw;
+                h = nh;
+            }
+        }
+        if (SUCCEEDED(IWICImagingFactory_CreateFormatConverter(fac, &conv)) &&
+            SUCCEEDED(IWICFormatConverter_Initialize(conv, src_img, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom))) {
+            size_t need = (size_t)w * (size_t)h * 4;
+            AcquireSRWLockExclusive(&g_img_cache_lock);
+            g_img_clock++;
+            int pick = 0;
+            for (int si = 0; si < 4; si++) {
+                if (!g_img_slots[si].path[0]) { pick = si; break; }
+                if (g_img_slots[si].stamp < g_img_slots[pick].stamp) pick = si;
+            }
+            BcImgCacheSlot *sl = &g_img_slots[pick];
+            if (sl->cap < need) {
+                uint8_t *nb = (uint8_t *)realloc(sl->bgra, need);
+                if (nb) { sl->bgra = nb; sl->cap = need; }
+            }
+            if (sl->bgra && sl->cap >= need &&
+                SUCCEEDED(IWICFormatConverter_CopyPixels(conv, NULL, w * 4, (UINT)need, sl->bgra))) {
+                strncpy_s(sl->path, sizeof(sl->path), cpath, _TRUNCATE);
+                sl->w = w;
+                sl->h = h;
+                sl->failed = false;
+                sl->stamp = g_img_clock;
+                if (*cap_bytes < need) {
+                    uint8_t *nb = (uint8_t *)realloc(*buf, need);
+                    if (nb) { *buf = nb; *cap_bytes = need; }
+                }
+                if (*buf && *cap_bytes >= need) {
+                    memcpy(*buf, sl->bgra, need);
+                    *out_w = w;
+                    *out_h = h;
+                    ok = true;
+                }
+            }
+            ReleaseSRWLockExclusive(&g_img_cache_lock);
+        }
+    }
+
+    if (!ok) {
+        AcquireSRWLockExclusive(&g_img_cache_lock);
+        g_img_clock++;
+        int pick = 0;
+        for (int si = 0; si < 4; si++) {
+            if (!g_img_slots[si].path[0]) { pick = si; break; }
+            if (g_img_slots[si].stamp < g_img_slots[pick].stamp) pick = si;
+        }
+        BcImgCacheSlot *sl = &g_img_slots[pick];
+        strncpy_s(sl->path, sizeof(sl->path), cpath, _TRUNCATE);
+        sl->failed = true;
+        sl->w = 0;
+        sl->h = 0;
+        sl->stamp = g_img_clock;
+        ReleaseSRWLockExclusive(&g_img_cache_lock);
+    }
+
+    if (conv) IWICFormatConverter_Release(conv);
+    if (scaler) IWICBitmapScaler_Release(scaler);
+    if (frame) IWICBitmapFrameDecode_Release(frame);
+    if (dec) IWICBitmapDecoder_Release(dec);
+    if (fac) IWICImagingFactory_Release(fac);
     return ok;
 }
 

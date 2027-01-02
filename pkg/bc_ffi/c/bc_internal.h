@@ -145,7 +145,7 @@ typedef struct BcSceneLayer {
     float corner_radius;
     float border_width;
     uint32_t border_rgba;
-    uint8_t text[160];
+    uint8_t text[512];
 } BcSceneLayer;
 
 typedef struct BcDxgiCap BcDxgiCap;
@@ -222,7 +222,8 @@ int bc_dxgi_capture_nv12_and_preview(
 bool bc_gdi_capture_bgra(int32_t x, int32_t y, uint32_t w, uint32_t h, uint8_t **buf, size_t *cap_bytes);
 uint64_t bc_source_window_hwnd(uint32_t index);
 bool bc_win_capture_bgra(uint64_t hwnd_u64, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h);
-bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t color_rgba, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h);
+bool bc_render_text_bgra(const char *utf8, uint32_t font_px, uint32_t font_idx, uint32_t color_rgba, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h);
+bool bc_load_image_bgra(const char *utf8_path, uint8_t **buf, size_t *cap_bytes, uint32_t *out_w, uint32_t *out_h);
 uint32_t bc_camera_count(void);
 uint32_t bc_camera_name(uint32_t index, uint8_t *out_ptr, size_t out_cap);
 BcCamera *bc_camera_open(uint32_t index);
@@ -274,6 +275,7 @@ bool bc_tiktok_room_create(const uint8_t *title_ptr, size_t title_len, uint8_t *
 bool bc_tiktok_room_finish(void);
 bool bc_browser_set_target(const uint8_t *url_ptr, size_t url_len, uint32_t width, uint32_t height);
 void bc_browser_stop(void);
+uint32_t bc_browser_frame_seq(void);
 bool bc_browser_copy_bgra(uint8_t **out_buf, size_t *out_cap, uint32_t *out_w, uint32_t *out_h);
 bool bc_shell_set_capture_excluded(bool excluded);
 

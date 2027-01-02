@@ -140,7 +140,7 @@ pub struct BcSceneLayer {
     pub corner_radius: f32,
     pub border_width: f32,
     pub border_rgba: u32,
-    pub text: [u8; 160],
+    pub text: [u8; 512],
 }
 
 pub shareable extern service BcNative {
