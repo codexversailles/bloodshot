@@ -686,7 +686,62 @@ fn i32_to_handle(v: i32) -> bc_core.ResizeHandle {
     }
 }
 
+fn settings_locked_msg(msg: StudioMsg) -> bool {
+    match msg {
+        StudioMsg.SetLanguage(_) => true,
+        StudioMsg.CycleLanguage => true,
+        StudioMsg.SetCodec(_) => true,
+        StudioMsg.SetResolutionPreset(_) => true,
+        StudioMsg.SetPortraitLayout(_) => true,
+        StudioMsg.SetFps(_) => true,
+        StudioMsg.SetPreviewFps(_) => true,
+        StudioMsg.SetQuality(_) => true,
+        StudioMsg.SetEncoderIndex(_) => true,
+        StudioMsg.CycleEncoder(_) => true,
+        StudioMsg.SetRateControl(_) => true,
+        StudioMsg.SetKeyframeSecs(_) => true,
+        StudioMsg.SetReplaySeconds(_) => true,
+        StudioMsg.PickOutputDir => true,
+        StudioMsg.AdjustStreamBitrate(_) => true,
+        StudioMsg.SetStreamService(_) => true,
+        StudioMsg.SetStreamUrl(_) => true,
+        StudioMsg.SetStreamKey(_) => true,
+        StudioMsg.AdjustStreamDelay(_) => true,
+        StudioMsg.AddExtraTarget => true,
+        StudioMsg.RemoveExtraTarget(_) => true,
+        StudioMsg.ToggleExtraTarget(_) => true,
+        StudioMsg.CycleExtraTargetService(_) => true,
+        StudioMsg.SetExtraTargetUrl(_, _) => true,
+        StudioMsg.SetExtraTargetKey(_, _) => true,
+        StudioMsg.SetAudioTracks(_) => true,
+        StudioMsg.ToggleMultiAudioTracks => true,
+        StudioMsg.SelectProfile(_) => true,
+        StudioMsg.CreateProfile => true,
+        StudioMsg.DuplicateProfile(_) => true,
+        StudioMsg.DeleteProfile(_) => true,
+        StudioMsg.BeginCaptureHotkey(_) => true,
+        StudioMsg.ClearHotkey(_) => true,
+        StudioMsg.ResetHotkeys => true,
+        StudioMsg.ToggleMinimizeToTray => true,
+        StudioMsg.ToggleNotifications => true,
+        StudioMsg.ToggleConfirmStream => true,
+        StudioMsg.ToggleConfirmStopStream => true,
+        StudioMsg.ToggleAutoRecOnStream => true,
+        StudioMsg.ToggleKeepRecAfterStream => true,
+        StudioMsg.ToggleReplayAtLaunch => true,
+        StudioMsg.ToggleCheckUpdatesAtStartup => true,
+        StudioMsg.ToggleHideFromCapture => true,
+        StudioMsg.ToggleSettingsDropdown(id) => id < 40,
+        _ => false,
+    }
+}
+
 pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
+    if (s.is_streaming || s.is_recording) && settings_locked_msg(msg) {
+        s.open_settings_dropdown = -1
+        s.status_notice = "Stop streaming/recording to change settings"
+        return
+    }
     match move msg {
         StudioMsg.ToggleRecord => {
             s.pending_rec_toggle = true

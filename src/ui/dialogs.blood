@@ -196,8 +196,18 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
             }
             v.rect("set_vsep", ui.Box { w: .Fixed(1.0), h: .Fill, style: st_line })
 
+            let is_locked = (s.is_streaming || s.is_recording) && tab != SettingsTab.Audio
             v.stack("set_pane_stack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("set_pane", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }.with_pad_xy(20.0, 6.0)) { mut v =>
+                if is_locked {
+                    let st_lock = v.style(ui.Style.plain()
+                        .with_bg(ui.Color { r: 0.24, g: 0.05, b: 0.06, a: 0.85 })
+                        .with_border(1.0, ui.Color { r: 0.88, g: 0.22, b: 0.27, a: 0.70 })
+                        .with_radius(5.0))
+                    v.row("set_lock_banner", ui.Box { w: .Fill, align: .Center, style: st_lock }.with_pad_xy(10.0, 6.0)) { mut v =>
+                        v.text("set_lock_txt", "Locked while live or recording — stop stream/recording to change.", st_txt)
+                    }
+                }
                 match tab {
                     SettingsTab.General => {
                         draw_section_title(mut v, "gen_head", bc_core.tr(s.lang, bc_core.UiKey.TabGeneral))
@@ -395,7 +405,13 @@ fn draw_settings_modal(s: StudioState, tab: SettingsTab, mut v: ui.View<StudioMs
                     }
                 }
             }
-            if s.open_settings_dropdown >= 0 {
+            if is_locked {
+                let st_veil = v.style(ui.Style.plain().with_bg(ui.Color { r: 0.04, g: 0.02, b: 0.02, a: 0.36 }))
+                v.col("set_lock_veil", ui.Box { w: .Fill, h: .Fill, style: st_veil }) { mut v =>
+                    v.on_click(StudioMsg.ToggleSettingsDropdown(-1))
+                }
+            }
+            if !is_locked && s.open_settings_dropdown >= 0 {
                 let dd = s.open_settings_dropdown
                 let is_port = is_portrait_res(s.config.output.resolution)
                 let top_y: f32 = match dd {
