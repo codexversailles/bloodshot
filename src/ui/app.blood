@@ -14,6 +14,9 @@ pub fn draw_studio(s: StudioState, mut v: ui.View<StudioMsg>) {
         if s.open_menu != TopMenu.None {
             draw_menu_popup(s, mut v)
         }
+        if s.add_source_menu_open {
+            draw_add_source_popup(s, mut v)
+        }
         if s.modal != StudioModal.None {
             v.col("modal_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: st_scrim }) { mut v =>
                 draw_active_modal(s, mut v)
@@ -103,10 +106,31 @@ fn sync_audio_channels(s: StudioState) needs { bc_ffi.BcNative } {
     let _ = bc_ffi.BcNative.session_set_audio_channel(s.active_handle, 1, mic_cfg)
 }
 
-fn fill_text_160(s: str) -> [u8; 160] {
-    let out: [u8; 160] = [0; 160]
+fn build_color_picker_bgra(w: u32, h: u32) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let wf = (w - 1).to_f32()
+    let hf = (h - 1).to_f32()
+    for y in 0..h {
+        let sat = 1.0 - (y.to_f32() / hf)
+        for x in 0..w {
+            let hue = (x.to_f32() / wf) * 359.5
+            let rgba = hsv_to_rgba(hue, sat, 1.0)
+            let r = ((rgba >> 24) & 0xFF).to_u8()
+            let g = ((rgba >> 16) & 0xFF).to_u8()
+            let b = ((rgba >> 8) & 0xFF).to_u8()
+            out.push(b)
+            out.push(g)
+            out.push(r)
+            out.push(255u8)
+        }
+    }
+    out
+}
+
+fn fill_text_512(s: str) -> [u8; 512] {
+    let out: [u8; 512] = [0; 512]
     let raw = std.bytes.of_str(s)
-    let lim = if raw.len() > 159 { 159 } else { raw.len() }
+    let lim = if raw.len() > 511 { 511 } else { raw.len() }
     for i in 0..lim {
         out[i] = raw[i]
     }
@@ -149,8 +173,9 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
                 kind_u32 = 3
                 txt = path
             },
-            bc_core.LayerKind.Text { content, font_size_px, color_rgba, .. } => {
+            bc_core.LayerKind.Text { content, font_family, font_size_px, color_rgba } => {
                 kind_u32 = 4
+                src_ix = text_font_index(font_family)
                 fsz = font_size_px
                 col = color_rgba
                 txt = content
@@ -199,7 +224,7 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
                 corner_radius: 0.0,
                 border_width: 0.0,
                 border_rgba: 0,
-                text: fill_text_160(txt),
+                text: fill_text_512(txt),
             })
         }
         layers.push(bc_ffi.BcSceneLayer {
@@ -223,7 +248,7 @@ fn sync_scene_layers(s: StudioState) needs { bc_ffi.BcNative } {
             corner_radius: it.corner_radius,
             border_width: it.border_width,
             border_rgba: it.border_color,
-            text: fill_text_160(txt),
+            text: fill_text_512(txt),
         })
     }
     let _ = bc_ffi.BcNative.session_set_scene(s.active_handle, layers.view_of())
@@ -825,6 +850,16 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
     ) {
         if !win_init_done {
             win_init_done = true
+            let cp_bgra = build_color_picker_bgra(240, 180)
+            let _ = r.with_window(ui.app.MAIN) { mut win =>
+                let _ = win.upload_external(
+                    ui.ExternalSlot { raw: COLOR_PICKER_SLOT },
+                    cp_bgra.view_of(),
+                    240,
+                    180,
+                    ui.PixelOrder.Bgra8,
+                )
+            }
             let _ = bc_ffi.BcNative.shell_apply_window_icon()
             match state.config.window {
                 .Some(wp) => {
@@ -1351,6 +1386,11 @@ pub fn run_studio_ui(has_d3d11: bool, move displays: Vec<str>, windows_count: u3
                     state.scenes[state.active_scene].items[state.pick_image_idx].kind = bc_core.LayerKind.Image { path: path.clone() }
                     state.scene_dirty = true
                     state.status_notice = "Selected image: ${path}"
+                    if state.active_handle != 0 {
+                        sync_scene_layers(state)
+                        state.scene_dirty = false
+                    }
+                    r.invalidate(ui.app.MAIN)
                 }
             }
         }

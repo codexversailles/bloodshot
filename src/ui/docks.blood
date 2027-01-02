@@ -1,6 +1,7 @@
 namespace vein.ui;
 
 pub const PREVIEW_SLOT: u32 = 1;
+pub const COLOR_PICKER_SLOT: u32 = 2;
 
 fn format_db_tenths(tenths: i32, muted: bool) -> str {
     if muted || tenths <= -600 {
@@ -500,7 +501,7 @@ fn draw_sources_dock(s: StudioState, width: f32, mut v: ui.View<StudioMsg>) {
                 }
             }
             v.row("sources_act", ui.Box { gap: 4.0 }) { mut v =>
-                v.button_styled("add_disp", "＋", st_ico, StudioMsg.OpenModal(StudioModal.AddSource))
+                v.button_styled("add_disp", "＋", if s.add_source_menu_open { st_sel } else { st_ico }, StudioMsg.ToggleAddSourceMenu)
                 v.button_styled("src_del", "−", st_ico, StudioMsg.RemoveSource)
                 v.button_styled("src_up", "▲", st_ico, StudioMsg.MoveSourceUp)
                 v.button_styled("src_dn", "▼", st_ico, StudioMsg.MoveSourceDown)
@@ -723,6 +724,50 @@ fn draw_controls_dock(s: StudioState, width: f32, mut v: ui.View<StudioMsg>) {
     }
 }
 
+pub fn draw_add_source_popup(s: StudioState, mut v: ui.View<StudioMsg>) {
+    let (_, scenes_w, _, _, _) = dock_layout(s.win_w, s.win_h)
+    let left_x = 6.0 + scenes_w + 6.0 + 6.0
+    let st_pop = v.style(style_menu_popup())
+    let st_item = v.style(style_dropdown_item())
+    let st_txt = v.style(style_text_primary())
+    let st_line = v.style(style_hairline())
+
+    v.col("add_src_root_overlay", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+        v.on_click(StudioMsg.ToggleAddSourceMenu)
+        v.row("add_src_pos_row", ui.Box { w: .Fill, justify: .Start }) { mut v =>
+            v.col("add_src_left_sp", ui.Box { w: .Fixed(left_x) }) { mut _v => }
+            v.col("add_src_card", ui.Box { w: .Fixed(224.0), gap: 2.0, style: st_pop }) { mut v =>
+                v.row("asm_disp", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: st_item }) { mut v =>
+                    v.on_click(StudioMsg.AddSource(SourceAddKind.Display))
+                    v.text("asm_disp_t", "Display Capture (${s.displays.len()})", st_txt)
+                }
+                v.row("asm_win", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: st_item }) { mut v =>
+                    v.on_click(StudioMsg.AddSource(SourceAddKind.Window))
+                    v.text("asm_win_t", "Window Capture (${s.window_titles.len()})", st_txt)
+                }
+                v.row("asm_cam", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: st_item }) { mut v =>
+                    v.on_click(StudioMsg.AddSource(SourceAddKind.Webcam))
+                    v.text("asm_cam_t", "Webcam (${s.cameras.len()})", st_txt)
+                }
+                v.rect("asm_sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: st_line })
+                v.row("asm_img", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: st_item }) { mut v =>
+                    v.on_click(StudioMsg.AddSource(SourceAddKind.Image))
+                    v.text("asm_img_t", "Image Overlay", st_txt)
+                }
+                v.row("asm_txt", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: st_item }) { mut v =>
+                    v.on_click(StudioMsg.AddSource(SourceAddKind.Text))
+                    v.text("asm_txt_t", "Text Overlay", st_txt)
+                }
+                v.row("asm_brw", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, style: st_item }) { mut v =>
+                    v.on_click(StudioMsg.AddSource(SourceAddKind.Browser))
+                    v.text("asm_brw_t", "Browser Source", st_txt)
+                }
+            }
+        }
+        v.col("add_src_bot_sp", ui.Box { w: .Fill, h: .Fixed(62.0) }) { mut _v => }
+    }
+}
+
 pub fn draw_bottom_docks(s: StudioState, mut v: ui.View<StudioMsg>) {
     let (dock_h, scenes_w, sources_w, controls_w, mixer_w) = dock_layout(s.win_w, s.win_h)
     v.row("bottom_docks", ui.Box { h: .Fixed(dock_h), gap: 6.0 }.with_pad_xy(6.0, 0.0)) { mut v =>
@@ -744,6 +789,7 @@ pub fn draw_status_bar(s: StudioState, mut v: ui.View<StudioMsg>) {
     let dot_style = if s.is_streaming || s.is_recording { st_red } else { st_sec }
     let disk_str = if s.telemetry.disk_free_mb > 0 { format_disk_gb(s.telemetry.disk_free_mb) } else { "— GB" }
     let cpu_str = format_cpu_pct(s.telemetry.cpu_tenths_pct)
+    let gpu_str = format_cpu_pct(s.telemetry.gpu_tenths_pct)
     let disk_st = if s.telemetry.disk_free_mb > 0 && s.telemetry.disk_free_mb < 10240 { st_amb } else { st_sec }
 
     v.row("statusbar", ui.Box { justify: .SpaceBetween, align: .Center, style: st_bar }) { mut v =>
@@ -752,6 +798,8 @@ pub fn draw_status_bar(s: StudioState, mut v: ui.View<StudioMsg>) {
             v.text("sb_disk", "Disk: ${disk_str}", disk_st)
             v.text("sb_sep1", "|", st_sec)
             v.text("sb_cpu", "CPU  ${cpu_str}", st_sec)
+            v.text("sb_sep_gpu", "|", st_sec)
+            v.text("sb_gpu", "GPU  ${gpu_str}", st_sec)
             v.text("sb_sep2", "|", st_sec)
             v.text("sb_clock", "● ${clock_t}", dot_style)
         }

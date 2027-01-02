@@ -76,7 +76,17 @@ pub enum StudioMsg {
     ResetSourceCrop(u64),
     SetSourceText(u64, str),
     AdjustSourceFontSize(u64, i32),
+    CycleSourceFont(u64, i32),
+    ToggleFontDropdown,
+    SetSourceFont(u64, u32),
     CycleSourceColor(u64),
+    ToggleColorPicker(u64),
+    ColorPickerDragSV(u64, ui.DragEvent),
+    ColorPickerDragVal(u64, ui.DragEvent),
+    AdjustSourceColorRgb(u64, u32, i32),
+    SetSourceColorRgbText(u64, u32, str),
+    SetSourceColorHex(u64, str),
+    ToggleAddSourceMenu,
     CycleSourceBlur(u64),
     ToggleSourceFlip(u64),
     ToggleSourceBlurFill(u64),
@@ -259,6 +269,16 @@ pub struct StudioState {
     pub ptt_held_prev: bool,
     pub window_hidden: bool,
     pub open_channel_menu: i32,
+    pub add_source_menu_open: bool,
+    pub font_dropdown_open: bool,
+    pub color_picker_open: bool,
+    pub cp_hue: f32,
+    pub cp_sat: f32,
+    pub cp_val: f32,
+    pub cp_hex_text: str,
+    pub cp_r_text: str,
+    pub cp_g_text: str,
+    pub cp_b_text: str,
     pub hide_sys_channel: bool,
     pub hide_mic_channel: bool,
     pub pending_pick_folder: bool,
@@ -417,6 +437,16 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         ptt_held_prev: false,
         window_hidden: false,
         open_channel_menu: -1,
+        add_source_menu_open: false,
+        font_dropdown_open: false,
+        color_picker_open: false,
+        cp_hue: 355.0,
+        cp_sat: 0.17,
+        cp_val: 0.95,
+        cp_hex_text: "#F2C8CC",
+        cp_r_text: "242",
+        cp_g_text: "200",
+        cp_b_text: "204",
         hide_sys_channel: false,
         hide_mic_channel: false,
         pending_pick_folder: false,
@@ -434,6 +464,190 @@ pub fn studio_state_new(has_d3d11: bool, move displays: Vec<str>, windows_count:
         open_settings_dropdown: -1,
         bitrate_history: [],
     }
+}
+
+pub const TEXT_FONT_COUNT: u32 = 15;
+
+pub fn text_font_index(name: str) -> u32 {
+    if name == "Palatino Linotype" { 1 }
+    else if name == "Arial" { 2 }
+    else if name == "Calibri" { 3 }
+    else if name == "Cambria" { 4 }
+    else if name == "Comic Sans MS" { 5 }
+    else if name == "Consolas" { 6 }
+    else if name == "Courier New" { 7 }
+    else if name == "Georgia" { 8 }
+    else if name == "Impact" { 9 }
+    else if name == "Lucida Console" { 10 }
+    else if name == "Tahoma" { 11 }
+    else if name == "Times New Roman" { 12 }
+    else if name == "Trebuchet MS" { 13 }
+    else if name == "Verdana" { 14 }
+    else { 0 }
+}
+
+pub fn text_font_name(idx: u32) -> str {
+    match idx {
+        1 => "Palatino Linotype",
+        2 => "Arial",
+        3 => "Calibri",
+        4 => "Cambria",
+        5 => "Comic Sans MS",
+        6 => "Consolas",
+        7 => "Courier New",
+        8 => "Georgia",
+        9 => "Impact",
+        10 => "Lucida Console",
+        11 => "Tahoma",
+        12 => "Times New Roman",
+        13 => "Trebuchet MS",
+        14 => "Verdana",
+        _ => "Segoe UI",
+    }
+}
+
+pub fn color_name_from_hsv(h: f32, s: f32, v: f32) -> str {
+    if v < 0.12 { return "Black" }
+    if s < 0.10 {
+        if v > 0.88 { return "White" }
+        if v > 0.55 { return "Light gray" }
+        return "Gray"
+    }
+    if h < 15.0 || h >= 345.0 { return if s < 0.45 && v > 0.8 { "Rose" } else { "Crimson" } }
+    if h < 38.0 { return "Orange" }
+    if h < 52.0 { return "Gold" }
+    if h < 70.0 { return "Yellow" }
+    if h < 105.0 { return "Lime" }
+    if h < 150.0 { return "Green" }
+    if h < 175.0 { return "Mint" }
+    if h < 205.0 { return "Sky blue" }
+    if h < 245.0 { return "Blue" }
+    if h < 275.0 { return "Indigo" }
+    if h < 305.0 { return "Violet" }
+    if h < 330.0 { return "Magenta" }
+    "Pink"
+}
+
+fn parse_u8_text(text: str) -> Option<u32> {
+    let bs = std.bytes.of_str(text)
+    if bs.len() == 0 { return .None }
+    let acc: u32 = 0
+    let digits: u32 = 0
+    for i in 0..bs.len() {
+        let b = bs[i]
+        if b >= 48 && b <= 57 {
+            acc = acc * 10 + (b - 48).to_u32()
+            digits += 1
+            if acc > 255 { acc = 255 }
+        } else if b != 32 {
+            return .None
+        }
+    }
+    if digits == 0 { .None } else { .Some(acc) }
+}
+
+fn sync_cp_fields_from_rgba(mut s: StudioState, col: u32) {
+    let r = (col >> 24) & 0xFF
+    let g = (col >> 16) & 0xFF
+    let b = (col >> 8) & 0xFF
+    s.cp_hex_text = rgba_hex_str(col)
+    s.cp_r_text = "${r}"
+    s.cp_g_text = "${g}"
+    s.cp_b_text = "${b}"
+}
+
+pub fn hsv_to_rgba(h_deg: f32, s_in: f32, v_in: f32) -> u32 {
+    let h = h_deg
+    while h < 0.0 { h += 360.0 }
+    while h >= 360.0 { h -= 360.0 }
+    let sat = if s_in < 0.0 { 0.0 } else if s_in > 1.0 { 1.0 } else { s_in }
+    let val = if v_in < 0.0 { 0.0 } else if v_in > 1.0 { 1.0 } else { v_in }
+    let c = val * sat
+    let hp = h / 60.0
+    let rem = hp
+    while rem >= 2.0 { rem -= 2.0 }
+    let diff = if rem - 1.0 < 0.0 { 1.0 - rem } else { rem - 1.0 }
+    let x = c * (1.0 - diff)
+    let m = val - c
+    let (r1, g1, b1): (f32, f32, f32) = if hp < 1.0 {
+        (c, x, 0.0)
+    } else if hp < 2.0 {
+        (x, c, 0.0)
+    } else if hp < 3.0 {
+        (0.0, c, x)
+    } else if hp < 4.0 {
+        (0.0, x, c)
+    } else if hp < 5.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    }
+    let rr = ((r1 + m) * 255.0 + 0.5).to_i32()
+    let gg = ((g1 + m) * 255.0 + 0.5).to_i32()
+    let bb = ((b1 + m) * 255.0 + 0.5).to_i32()
+    let r = (if rr < 0 { 0 } else if rr > 255 { 255 } else { rr }).to_u32()
+    let g = (if gg < 0 { 0 } else if gg > 255 { 255 } else { gg }).to_u32()
+    let b = (if bb < 0 { 0 } else if bb > 255 { 255 } else { bb }).to_u32()
+    (r << 24) | (g << 16) | (b << 8) | 0xFF
+}
+
+pub fn rgba_to_hsv(col: u32) -> (f32, f32, f32) {
+    let r = ((col >> 24) & 0xFF).to_f32() / 255.0
+    let g = ((col >> 16) & 0xFF).to_f32() / 255.0
+    let b = ((col >> 8) & 0xFF).to_f32() / 255.0
+    let mx = std.f32.max(r, std.f32.max(g, b))
+    let mn = std.f32.min(r, std.f32.min(g, b))
+    let d = mx - mn
+    let h = if d < 0.0001 {
+        0.0
+    } else if mx == r {
+        let t = (g - b) / d
+        if t < 0.0 { t += 6.0 }
+        t * 60.0
+    } else if mx == g {
+        ((b - r) / d + 2.0) * 60.0
+    } else {
+        ((r - g) / d + 4.0) * 60.0
+    }
+    let s = if mx < 0.0001 { 0.0 } else { d / mx }
+    (h, s, mx)
+}
+
+fn cp_hex_nibble(b: u8) -> i32 {
+    if b >= 48 && b <= 57 { (b - 48).to_i32() }
+    else if b >= 65 && b <= 70 { (b - 55).to_i32() }
+    else if b >= 97 && b <= 102 { (b - 87).to_i32() }
+    else { -1 }
+}
+
+pub fn parse_hex_rgba(text: str) -> Option<u32> {
+    let bs = std.bytes.of_str(text)
+    let start: u64 = 0
+    if bs.len() > 0 && bs[0] == 35 { start = 1 }
+    if bs.len() - start < 6 { return .None }
+    let acc: u32 = 0
+    for i in 0..6 {
+        let nib = cp_hex_nibble(bs[start + i])
+        if nib < 0 { return .None }
+        acc = (acc << 4) | nib.to_u32()
+    }
+    .Some((acc << 8) | 0xFF)
+}
+
+fn hex_digit_upper(n: u32) -> str {
+    match n & 0xF {
+        0 => "0", 1 => "1", 2 => "2", 3 => "3",
+        4 => "4", 5 => "5", 6 => "6", 7 => "7",
+        8 => "8", 9 => "9", 10 => "A", 11 => "B",
+        12 => "C", 13 => "D", 14 => "E", _ => "F",
+    }
+}
+
+pub fn rgba_hex_str(col: u32) -> str {
+    let r = (col >> 24) & 0xFF
+    let g = (col >> 16) & 0xFF
+    let b = (col >> 8) & 0xFF
+    "#${hex_digit_upper(r >> 4)}${hex_digit_upper(r)}${hex_digit_upper(g >> 4)}${hex_digit_upper(g)}${hex_digit_upper(b >> 4)}${hex_digit_upper(b)}"
 }
 
 pub fn format_hms(total_secs: u64) -> str {
@@ -953,6 +1167,7 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                 s.scenes[s.active_scene].items.push(move item)
                 s.selected_source = s.scenes[s.active_scene].items.len() - 1
                 s.show_gizmo = true
+                s.add_source_menu_open = false
                 s.scene_dirty = true
                 s.pending_sources_refresh = true
                 s.modal = StudioModal.SourceProperties(s.selected_source)
@@ -1147,6 +1362,209 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
                     },
                     _ => {}
                 }
+            }
+        }
+        StudioMsg.CycleSourceFont(idx, delta) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.Text { content, font_family, font_size_px, color_rgba } => {
+                        let cur = text_font_index(font_family).to_i32()
+                        let cnt = TEXT_FONT_COUNT.to_i32()
+                        let next_i = ((cur + delta + cnt) % cnt).to_u32()
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                            content: content.clone(),
+                            font_family: text_font_name(next_i),
+                            font_size_px,
+                            color_rgba,
+                        }
+                        s.scene_dirty = true
+                    },
+                    _ => {}
+                }
+            }
+        }
+        StudioMsg.ToggleFontDropdown => {
+            s.font_dropdown_open = !s.font_dropdown_open
+        }
+        StudioMsg.SetSourceFont(idx, font_idx) => {
+            s.font_dropdown_open = false
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.Text { content, font_size_px, color_rgba, .. } => {
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                            content: content.clone(),
+                            font_family: text_font_name(font_idx),
+                            font_size_px,
+                            color_rgba,
+                        }
+                        s.scene_dirty = true
+                    },
+                    _ => {}
+                }
+            }
+        }
+        StudioMsg.ToggleAddSourceMenu => {
+            s.add_source_menu_open = !s.add_source_menu_open
+            if s.add_source_menu_open {
+                s.open_menu = TopMenu.None
+                s.open_channel_menu = -1
+                s.pending_sources_refresh = true
+            }
+        }
+        StudioMsg.ToggleColorPicker(idx) => {
+            s.color_picker_open = !s.color_picker_open
+            s.font_dropdown_open = false
+            if s.color_picker_open && s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.Text { color_rgba, .. } => {
+                        let (h, sat, val) = rgba_to_hsv(color_rgba)
+                        s.cp_hue = h
+                        s.cp_sat = sat
+                        s.cp_val = val
+                        sync_cp_fields_from_rgba(mut s, color_rgba)
+                    },
+                    _ => {}
+                }
+            }
+        }
+        StudioMsg.ColorPickerDragSV(idx, ev) => {
+            if ev.rect.w <= 1.0 || ev.rect.h <= 1.0 { return }
+            let raw_x = match ev.kind { ui.DragKind.Start => ev.start_x, _ => ev.x }
+            let raw_y = match ev.kind { ui.DragKind.Start => ev.start_y, _ => ev.y }
+            let nx = std.f32.max(0.0, std.f32.min(1.0, (raw_x - ev.rect.x) / ev.rect.w))
+            let ny = std.f32.max(0.0, std.f32.min(1.0, (raw_y - ev.rect.y) / ev.rect.h))
+            s.cp_hue = nx * 359.0
+            s.cp_sat = 1.0 - ny
+            let nc = hsv_to_rgba(s.cp_hue, s.cp_sat, s.cp_val)
+            sync_cp_fields_from_rgba(mut s, nc)
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.Text { content, font_family, font_size_px, .. } => {
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                            content: content.clone(),
+                            font_family: font_family.clone(),
+                            font_size_px,
+                            color_rgba: nc,
+                        }
+                        s.scene_dirty = true
+                    },
+                    _ => {}
+                }
+            }
+        }
+        StudioMsg.ColorPickerDragVal(idx, ev) => {
+            if ev.rect.w <= 1.0 { return }
+            let raw_x = match ev.kind { ui.DragKind.Start => ev.start_x, _ => ev.x }
+            let nv = std.f32.max(0.0, std.f32.min(1.0, (raw_x - ev.rect.x) / ev.rect.w))
+            s.cp_val = nv
+            let nc = hsv_to_rgba(s.cp_hue, s.cp_sat, s.cp_val)
+            sync_cp_fields_from_rgba(mut s, nc)
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.Text { content, font_family, font_size_px, .. } => {
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                            content: content.clone(),
+                            font_family: font_family.clone(),
+                            font_size_px,
+                            color_rgba: nc,
+                        }
+                        s.scene_dirty = true
+                    },
+                    _ => {}
+                }
+            }
+        }
+        StudioMsg.AdjustSourceColorRgb(idx, ch, delta) => {
+            if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                match s.scenes[s.active_scene].items[idx].kind {
+                    bc_core.LayerKind.Text { content, font_family, font_size_px, color_rgba } => {
+                        let r0 = ((color_rgba >> 24) & 0xFF).to_i32()
+                        let g0 = ((color_rgba >> 16) & 0xFF).to_i32()
+                        let b0 = ((color_rgba >> 8) & 0xFF).to_i32()
+                        let rr = if ch == 0 { r0 + delta } else { r0 }
+                        let gg = if ch == 1 { g0 + delta } else { g0 }
+                        let bb = if ch == 2 { b0 + delta } else { b0 }
+                        let r = (if rr < 0 { 0 } else if rr > 255 { 255 } else { rr }).to_u32()
+                        let g = (if gg < 0 { 0 } else if gg > 255 { 255 } else { gg }).to_u32()
+                        let b = (if bb < 0 { 0 } else if bb > 255 { 255 } else { bb }).to_u32()
+                        let nc = (r << 24) | (g << 16) | (b << 8) | 0xFF
+                        let (h, sat, val) = rgba_to_hsv(nc)
+                        s.cp_hue = h
+                        s.cp_sat = sat
+                        s.cp_val = val
+                        sync_cp_fields_from_rgba(mut s, nc)
+                        s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                            content: content.clone(),
+                            font_family: font_family.clone(),
+                            font_size_px,
+                            color_rgba: nc,
+                        }
+                        s.scene_dirty = true
+                    },
+                    _ => {}
+                }
+            }
+        }
+        StudioMsg.SetSourceColorRgbText(idx, ch, raw) => {
+            if ch == 0 { s.cp_r_text = raw.clone() }
+            else if ch == 1 { s.cp_g_text = raw.clone() }
+            else { s.cp_b_text = raw.clone() }
+            match parse_u8_text(raw) {
+                .Some(nv) => {
+                    if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                        match s.scenes[s.active_scene].items[idx].kind {
+                            bc_core.LayerKind.Text { content, font_family, font_size_px, color_rgba } => {
+                                let r = if ch == 0 { nv } else { (color_rgba >> 24) & 0xFF }
+                                let g = if ch == 1 { nv } else { (color_rgba >> 16) & 0xFF }
+                                let b = if ch == 2 { nv } else { (color_rgba >> 8) & 0xFF }
+                                let nc = (r << 24) | (g << 16) | (b << 8) | 0xFF
+                                let (h, sat, val) = rgba_to_hsv(nc)
+                                s.cp_hue = h
+                                s.cp_sat = sat
+                                s.cp_val = val
+                                s.cp_hex_text = rgba_hex_str(nc)
+                                s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                                    content: content.clone(),
+                                    font_family: font_family.clone(),
+                                    font_size_px,
+                                    color_rgba: nc,
+                                }
+                                s.scene_dirty = true
+                            },
+                            _ => {}
+                        }
+                    }
+                },
+                .None => {},
+            }
+        }
+        StudioMsg.SetSourceColorHex(idx, hex) => {
+            s.cp_hex_text = hex.clone()
+            match parse_hex_rgba(hex) {
+                .Some(nc) => {
+                    let (h, sat, val) = rgba_to_hsv(nc)
+                    s.cp_hue = h
+                    s.cp_sat = sat
+                    s.cp_val = val
+                    s.cp_r_text = "${(nc >> 24) & 0xFF}"
+                    s.cp_g_text = "${(nc >> 16) & 0xFF}"
+                    s.cp_b_text = "${(nc >> 8) & 0xFF}"
+                    if s.active_scene < s.scenes.len() && idx < s.scenes[s.active_scene].items.len() {
+                        match s.scenes[s.active_scene].items[idx].kind {
+                            bc_core.LayerKind.Text { content, font_family, font_size_px, .. } => {
+                                s.scenes[s.active_scene].items[idx].kind = bc_core.LayerKind.Text {
+                                    content: content.clone(),
+                                    font_family: font_family.clone(),
+                                    font_size_px,
+                                    color_rgba: nc,
+                                }
+                                s.scene_dirty = true
+                            },
+                            _ => {}
+                        }
+                    }
+                },
+                .None => {},
             }
         }
         StudioMsg.CycleSourceColor(idx) => {
@@ -1560,6 +1978,9 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.OpenModal(m) => {
             s.open_menu = TopMenu.None
+            s.add_source_menu_open = false
+            s.font_dropdown_open = false
+            s.color_picker_open = false
             s.open_settings_dropdown = -1
             s.hotkey_capture_slot = -1
             if m == StudioModal.AddSource {
@@ -1569,6 +1990,9 @@ pub fn studio_reduce(mut s: StudioState, move msg: StudioMsg) {
         }
         StudioMsg.CloseModal => {
             s.open_menu = TopMenu.None
+            s.add_source_menu_open = false
+            s.font_dropdown_open = false
+            s.color_picker_open = false
             s.open_settings_dropdown = -1
             s.hotkey_capture_slot = -1
             s.modal = StudioModal.None
