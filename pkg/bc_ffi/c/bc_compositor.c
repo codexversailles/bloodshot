@@ -508,14 +508,13 @@ bool bc_comp_transition_read_bgra(
         read_slot = out_slot;
     }
 
-    uint32_t wr = c->staging_idx & 1u;
-    uint32_t rd = wr ^ 1u;
-    ID3D11DeviceContext_CopyResource(c->ctx, (ID3D11Resource *)c->staging[wr], (ID3D11Resource *)c->canvas[read_slot]);
-    c->staging_idx = rd;
     if (!c->staging_primed) {
+        ID3D11DeviceContext_CopyResource(c->ctx, (ID3D11Resource *)c->staging[0], (ID3D11Resource *)c->canvas[read_slot]);
+        c->staging_idx = 0u;
         c->staging_primed = true;
-        rd = wr;
     }
+    uint32_t rd = c->staging_idx & 1u;
+    uint32_t wr = rd ^ 1u;
     D3D11_MAPPED_SUBRESOURCE map = {0};
     HRESULT mhr = ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)c->staging[rd], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &map);
     if (FAILED(mhr)) return false;
@@ -536,5 +535,7 @@ bool bc_comp_transition_read_bgra(
         }
     }
     ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->staging[rd], 0);
+    ID3D11DeviceContext_CopyResource(c->ctx, (ID3D11Resource *)c->staging[wr], (ID3D11Resource *)c->canvas[read_slot]);
+    c->staging_idx = wr;
     return true;
 }
