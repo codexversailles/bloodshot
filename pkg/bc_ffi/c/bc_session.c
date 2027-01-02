@@ -394,12 +394,14 @@ static DWORD WINAPI session_worker(LPVOID param) {
     (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     (void)CoInitializeEx(NULL, COINIT_MULTITHREADED);
 
-    uint32_t prev_w = 1280u;
-    uint32_t prev_h = 720u;
+    uint32_t prev_w = (s->out_h > s->out_w) ? 720u : 1280u;
+    uint32_t prev_h = (s->out_h > s->out_w) ? 1280u : 720u;
     double frame_ms = 1000.0 / (double)s->fps;
 
     if (s->cfg.preview_only) {
-        BcDxgiCap *dx = bc_dxgi_open(s->cfg.display_index, s->out_w, s->out_h, s->out_w, s->out_h, false);
+        uint32_t cap_pw = (s->out_h > s->out_w) ? 1280u : s->out_w;
+        uint32_t cap_ph = (s->out_h > s->out_w) ? 720u : s->out_h;
+        BcDxgiCap *dx = bc_dxgi_open(s->cfg.display_index, cap_pw, cap_ph, cap_pw, cap_ph, false);
         uint8_t *pbuf = NULL;
         size_t pcap = 0;
         uint8_t *gbuf = NULL;
@@ -428,7 +430,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
 
         while (!InterlockedCompareExchange(&s->stop, 0, 0)) {
             bool updated = false;
-            uint32_t pw = s->out_w, ph = s->out_h;
+            uint32_t pw = cap_pw, ph = cap_ph;
             if (dx) {
                 int r = bc_dxgi_capture_preview_bgra(dx, 0, &pbuf, &pcap, &pw, &ph);
                 if (r > 0) { updated = true; fails = 0; }
@@ -515,16 +517,16 @@ static DWORD WINAPI session_worker(LPVOID param) {
                     float tt = in_trans ? ((float)(now_ms - tr_start) / (float)tr_ms) : 1.0f;
                     uint32_t fslot = in_trans ? prev_slot : cur_slot;
                     if (bc_comp_transition_read_bgra(comp, fslot, cur_slot, 2u, tr_kind, tt, &cbuf, &ccap)) {
-                        store_preview(s, cbuf, pw, ph, false);
+                        store_preview(s, cbuf, s->out_w, s->out_h, false);
                     }
                 } else if (!scene_is_default_display(local_l, local_c, cur_explicit)) {
-                    size_t need = (size_t)pw * (size_t)ph * 4;
+                    size_t need = (size_t)s->out_w * (size_t)s->out_h * 4;
                     if (ccap < need) {
                         uint8_t *nb = (uint8_t *)realloc(cbuf, need);
                         if (nb) { cbuf = nb; ccap = need; }
                     }
-                    if (cbuf && ccap >= need && composite_scene_to_bgra(s, pbuf, pw, ph, &cam, &cam_idx, &tbuf, &tcap, cbuf, pw, ph)) {
-                        store_preview(s, cbuf, pw, ph, false);
+                    if (cbuf && ccap >= need && composite_scene_to_bgra(s, pbuf, pw, ph, &cam, &cam_idx, &tbuf, &tcap, cbuf, s->out_w, s->out_h)) {
+                        store_preview(s, cbuf, s->out_w, s->out_h, false);
                     } else {
                         store_preview(s, pbuf, pw, ph, false);
                     }
@@ -561,16 +563,21 @@ static DWORD WINAPI session_worker(LPVOID param) {
         return 0;
     }
 
-    BcDxgiCap *dx = bc_dxgi_open(s->cfg.display_index, s->out_w, s->out_h, prev_w, prev_h, true);
+    bool is_portrait_enc = (s->out_h > s->out_w);
+    uint32_t enc_cap_w = is_portrait_enc ? 1280u : s->out_w;
+    uint32_t enc_cap_h = is_portrait_enc ? 720u : s->out_h;
+    BcDxgiCap *dx = bc_dxgi_open(s->cfg.display_index, enc_cap_w, enc_cap_h, is_portrait_enc ? 1280u : prev_w, is_portrait_enc ? 720u : prev_h, !is_portrait_enc);
+    BcCompositor *enc_comp = (is_portrait_enc && dx) ? bc_comp_create(bc_dxgi_device(dx), s->out_w, s->out_h) : NULL;
     BcVideoEncoder *venc = bc_mf_video_open(
         s->out_w,
         s->out_h,
         s->fps,
         s->cfg.bitrate_bps > 2000000u ? s->cfg.bitrate_bps : 2000000u,
         s->cfg.codec,
-        bc_dxgi_device(dx)
+        is_portrait_enc ? NULL : bc_dxgi_device(dx)
     );
     if (!venc) {
+        if (enc_comp) bc_comp_destroy(enc_comp);
         if (dx) bc_dxgi_close(dx);
         CoUninitialize();
         return 0;
@@ -587,6 +594,12 @@ static DWORD WINAPI session_worker(LPVOID param) {
     size_t gcap = 0;
     uint8_t *sbuf = NULL;
     size_t scap = 0;
+    uint8_t *ecbuf = NULL;
+    size_t eccap = 0;
+    uint8_t *etbuf = NULL;
+    size_t etcap = 0;
+    BcCamera *ecam = NULL;
+    uint32_t ecam_idx = 0;
     int16_t pcm_i16[2048];
     uint32_t fails = 0;
     uint64_t frame_no = 0;
@@ -612,7 +625,8 @@ static DWORD WINAPI session_worker(LPVOID param) {
     uint64_t next_prev_qpc = (uint64_t)qpc_start.QuadPart;
     double qpc_per_prev = s->cfg.preview_fps > 0 ? ((double)qpf.QuadPart / (double)s->cfg.preview_fps) : 0.0;
 
-    bool use_async_enc = (dx != NULL && bc_mf_video_is_d3d11(venc));
+    bool use_async_enc = (!enc_comp && dx != NULL && bc_mf_video_is_d3d11(venc));
+    bool nv12_primed = false;
     if (use_async_enc) {
         s->enc_v = venc;
         for (uint32_t i = 0; i < 4; i++) s->enc_a[i] = aencs[i];
@@ -634,7 +648,86 @@ static DWORD WINAPI session_worker(LPVOID param) {
         bool encoded_gpu = false;
         bool prev_upd = false;
 
-        if (dx && bc_mf_video_is_d3d11(venc)) {
+        if (enc_comp && dx) {
+            uint32_t cw_e = 1280u, ch_e = 720u;
+            int r = bc_dxgi_capture_preview_bgra(dx, 0, &pbuf, &pcap, &cw_e, &ch_e);
+            if (r < 0) {
+                fails++;
+                if (fails >= 3) { bc_dxgi_close(dx); dx = NULL; }
+            } else if (r > 0) {
+                fails = 0;
+            }
+            if (pbuf && cw_e >= 2 && ch_e >= 2) {
+                BcSceneLayer el[16];
+                uint32_t ec = 0;
+                AcquireSRWLockShared(&s->scene_lock);
+                ec = s->scene_count > 16 ? 16 : s->scene_count;
+                if (ec > 0) memcpy(el, s->scene_layers, (size_t)ec * sizeof(BcSceneLayer));
+                ReleaseSRWLockShared(&s->scene_lock);
+                ensure_scene_camera(el, ec, &ecam, &ecam_idx);
+                bc_comp_begin(enc_comp, 0u);
+                for (uint32_t li = 0; li < ec; li++) {
+                    const BcSceneLayer *l = &el[li];
+                    if (!l->visible) continue;
+                    if (l->kind == 0) {
+                        bc_comp_draw_bgra(enc_comp, pbuf, cw_e, ch_e, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                    } else if (l->kind == 1) {
+                        uint64_t hwnd = bc_source_window_hwnd(l->source_index);
+                        uint32_t ww = 0, wh = 0;
+                        if (hwnd && bc_win_capture_bgra(hwnd, &etbuf, &etcap, &ww, &wh)) {
+                            float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
+                            fit_contain_rect(ww, wh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
+                            bc_comp_draw_bgra(enc_comp, etbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                        }
+                    } else if (l->kind == 2 && ecam) {
+                        uint32_t kw = 0, kh = 0;
+                        if (bc_camera_read_latest(ecam, &etbuf, &etcap, &kw, &kh)) {
+                            float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
+                            fit_contain_rect(kw, kh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
+                            bc_comp_draw_bgra(enc_comp, etbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                        }
+                    } else if (l->kind == 4) {
+                        uint32_t tw = 0, th = 0;
+                        if (bc_render_text_bgra((const char *)l->text, l->font_size, l->color_rgba, &etbuf, &etcap, &tw, &th)) {
+                            bc_comp_draw_bgra(enc_comp, etbuf, tw, th, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                        }
+                    } else if (l->kind == 5) {
+                        uint32_t bw = 0, bh = 0;
+                        if (bc_browser_copy_bgra(&etbuf, &etcap, &bw, &bh)) {
+                            bc_comp_draw_bgra(enc_comp, etbuf, bw, bh, l->x, l->y, l->w, l->h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h);
+                        }
+                    }
+                }
+                if (bc_comp_transition_read_bgra(enc_comp, 0u, 0u, 2u, 0u, 1.0f, &ecbuf, &eccap)) {
+                    if (nv12_cap < nv12_len) {
+                        uint8_t *nb = (uint8_t *)realloc(nv12, nv12_len);
+                        if (nb) { nv12 = nb; nv12_cap = nv12_len; }
+                    }
+                    if (nv12 && nv12_cap >= nv12_len) {
+                        bc_bgra_to_nv12(ecbuf, s->out_w, s->out_h, nv12);
+                        have_nv12 = true;
+                        nv12_primed = true;
+                    }
+                    if (want_prev) {
+                        if (s->out_w == prev_w && s->out_h == prev_h) {
+                            store_preview(s, ecbuf, prev_w, prev_h, true);
+                        } else {
+                            size_t pn = (size_t)prev_w * (size_t)prev_h * 4;
+                            if (scap < pn) {
+                                uint8_t *nb = (uint8_t *)realloc(sbuf, pn);
+                                if (nb) { sbuf = nb; scap = pn; }
+                            }
+                            if (sbuf && scap >= pn) {
+                                bc_scale_pitched_bgra_box(ecbuf, s->out_w, s->out_h, (size_t)s->out_w * 4, prev_w, prev_h, sbuf);
+                                store_preview(s, sbuf, prev_w, prev_h, true);
+                            }
+                        }
+                    }
+                } else if (nv12_primed && nv12 && nv12_cap >= nv12_len) {
+                    have_nv12 = true;
+                }
+            }
+        } else if (dx && bc_mf_video_is_d3d11(venc)) {
             void *gpu_nv12 = NULL;
             int r = bc_dxgi_capture_nv12_gpu(dx, 0, crop, want_prev, &gpu_nv12, &pbuf, &pcap, &prev_upd);
             if (r > 0 && gpu_nv12) {
@@ -670,7 +763,7 @@ static DWORD WINAPI session_worker(LPVOID param) {
             }
         }
 
-        if (!encoded_gpu && !have_nv12) {
+        if (!encoded_gpu && !have_nv12 && !is_portrait_enc) {
             uint32_t cw = s->cfg.crop_w >= 2 ? s->cfg.crop_w : s->disp.width;
             uint32_t ch = s->cfg.crop_h >= 2 ? s->cfg.crop_h : s->disp.height;
             if (bc_gdi_capture_bgra(s->disp.x + (int32_t)s->cfg.crop_x, s->disp.y + (int32_t)s->cfg.crop_y, cw, ch, &gbuf, &gcap)) {
@@ -759,11 +852,15 @@ static DWORD WINAPI session_worker(LPVOID param) {
         }
     }
     bc_mf_video_close(venc);
+    if (enc_comp) bc_comp_destroy(enc_comp);
+    if (ecam) bc_camera_close(ecam);
     if (dx) bc_dxgi_close(dx);
     free(nv12);
     free(pbuf);
     free(gbuf);
     free(sbuf);
+    free(ecbuf);
+    free(etbuf);
     CoUninitialize();
     return 0;
 }
