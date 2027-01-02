@@ -187,21 +187,26 @@ static DWORD WINAPI encode_worker(LPVOID param) {
 
 static void fit_contain_rect(
     uint32_t sw, uint32_t sh,
+    uint32_t cw, uint32_t ch,
     float cl, float ct, float cr, float cb,
     float bx, float by, float bw, float bh,
     float *ox, float *oy, float *ow, float *oh
 ) {
     float eff_w = (float)sw * ((1.0f - cl - cr) > 0.05f ? (1.0f - cl - cr) : 0.05f);
     float eff_h = (float)sh * ((1.0f - ct - cb) > 0.05f ? (1.0f - ct - cb) : 0.05f);
-    if (eff_w <= 0.0f || eff_h <= 0.0f || bw <= 0.0f || bh <= 0.0f) {
+    if (eff_w <= 0.0f || eff_h <= 0.0f || bw <= 0.0f || bh <= 0.0f || cw == 0 || ch == 0) {
         *ox = bx; *oy = by; *ow = bw; *oh = bh;
         return;
     }
-    float sx = bw / eff_w;
-    float sy = bh / eff_h;
+    float px_sx = (float)cw / 1920.0f;
+    float px_sy = (float)ch / 1080.0f;
+    float px_bw = bw * px_sx;
+    float px_bh = bh * px_sy;
+    float sx = px_bw / eff_w;
+    float sy = px_bh / eff_h;
     float s = sx < sy ? sx : sy;
-    float rw = eff_w * s;
-    float rh = eff_h * s;
+    float rw = (eff_w * s) / px_sx;
+    float rh = (eff_h * s) / px_sy;
     *ox = bx + (bw - rw) * 0.5f;
     *oy = by + (bh - rh) * 0.5f;
     *ow = rw;
@@ -492,14 +497,14 @@ static DWORD WINAPI session_worker(LPVOID param) {
                             uint32_t ww = 0, wh = 0;
                             if (hwnd && bc_win_capture_bgra(hwnd, &tbuf, &tcap, &ww, &wh)) {
                                 float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
-                                fit_contain_rect(ww, wh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
+                                fit_contain_rect(ww, wh, s->out_w, s->out_h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
                                 bc_comp_draw_bgra(comp, tbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                             }
                         } else if (l->kind == 2 && cam) {
                             uint32_t kw = 0, kh = 0;
                             if (bc_camera_read_latest(cam, &tbuf, &tcap, &kw, &kh)) {
                                 float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
-                                fit_contain_rect(kw, kh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
+                                fit_contain_rect(kw, kh, s->out_w, s->out_h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
                                 bc_comp_draw_bgra(comp, tbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                             }
                         } else if (l->kind == 4) {
@@ -676,14 +681,14 @@ static DWORD WINAPI session_worker(LPVOID param) {
                         uint32_t ww = 0, wh = 0;
                         if (hwnd && bc_win_capture_bgra(hwnd, &etbuf, &etcap, &ww, &wh)) {
                             float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
-                            fit_contain_rect(ww, wh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
+                            fit_contain_rect(ww, wh, s->out_w, s->out_h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
                             bc_comp_draw_bgra(enc_comp, etbuf, ww, wh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                         }
                     } else if (l->kind == 2 && ecam) {
                         uint32_t kw = 0, kh = 0;
                         if (bc_camera_read_latest(ecam, &etbuf, &etcap, &kw, &kh)) {
                             float fx = l->x, fy = l->y, fw = l->w, fh = l->h;
-                            fit_contain_rect(kw, kh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
+                            fit_contain_rect(kw, kh, s->out_w, s->out_h, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->x, l->y, l->w, l->h, &fx, &fy, &fw, &fh);
                             bc_comp_draw_bgra(enc_comp, etbuf, kw, kh, fx, fy, fw, fh, l->crop_l, l->crop_t, l->crop_r, l->crop_b, l->opacity, l->blur_strength, l->flip_h, l->corner_radius, l->border_width, l->border_rgba);
                         }
                     } else if (l->kind == 4) {
